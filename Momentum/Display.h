@@ -1118,31 +1118,12 @@ FLASHMEM void renderSeqRecIndicator()
 
 FLASHMEM void renderSequencerEditPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  renderCorners();
-  renderKeyboard(seqCurrentOctPos);
-  renderSeqTempo();
-  renderSeqLength();
-  renderSeqRecIndicator();
-  renderSeqNote();
-  renderSeqPosition();
+  renderSequencerEditScreen();
 }
 
 FLASHMEM void renderSequencerPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString(currentSequence.SequenceName, 160, 19);
-  renderPatchNameAndBank();
-  renderMidiClk();
-  renderSeqIndicator();
-  renderKeyboardIndicator();
-  renderPeak();
-  renderCorners();
-  renderMIDI();
-  renderVoiceGrid();
+  renderSequencerScreen();
 }
 
 FLASHMEM void renderSequenceRecallPage()

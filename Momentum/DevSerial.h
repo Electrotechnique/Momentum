@@ -7,6 +7,7 @@
 //   'U' and a byte           push that encoder
 //   'N', note, velocity      play a note (velocity 0 releases it), as if from MIDI
 //   'K'                      toggle keyboard mode, as holding Vol Up and Vol Down does
+//   'R'                      toggle sequence recording, as holding the Length encoder does
 //   'T'                      print the frame drawing times and audio CPU since the last 'T'
 //   'X'                      toggle timing the drawing alone (the scheduler is stopped during it)
 
@@ -81,6 +82,11 @@ FLASHMEM void serviceDevSerial()
       encoderCallback(arg[0] + 4, 0, (int8_t)arg[1]);
     else if (arg[0] < 4)
       encoderButtonCallback(arg[0] + 4, HIGH);
+    return;
+  }
+  if (cmd == 'R')
+  {
+    currentSequence.recording = !currentSequence.recording;
     return;
   }
   if (cmd == 'K')

@@ -2882,4 +2882,219 @@ FLASHMEM void renderRecallList(const char *title, const String *names, size_t co
   renderCorners();
 }
 
+// ---------- Sequencer pages ----------
+// Overview: header band with the SEQ chip, the sequence number, name and patch, and the 64
+// steps placed by pitch (bar lines every 16, a light blue length marker, an orange playhead
+// while running, the step playing in yellow).
+// Edit: compact corners so the piano roll keeps its height, a keyboard with octave labels,
+// 24 rows x 64 steps, the Note row (BR) and Position column (BL) tinted and yellow where they
+// cross, the length marker and the playhead.
+
+// The step sounding: the sequencer plays Notes[step], then moves step on
+FLASHMEM uint8_t seqPlayingStep()
+{
+  const uint8_t len = max(currentSequence.length, (uint8_t)1);
+  return (uint8_t)((currentSequence.step + len - 1) % len);
+}
+
+FLASHMEM void renderSequencerScreen()
+{
+  uiClearBlack();
+  // Header band: SEQ chip (lit while running), then KEY and CLK as on the other pages
+  int16_t x = 4;
+  x += uiMainChip(x, 50, 11, "SEQ", currentSequence.running, ILI9341_WHITE, UI_SEQ_RED) + 3;
+  if (keyboardActive)
+    x += uiChip(x, 50, "KEY", ILI9341_BLACK, UI_PIP_ON) + 3;
+  if (MIDIClkSignal)
+    uiChip(x, 50, "CLK", ILI9341_BLACK, UI_VOICE_ON);
+  uiSpacedText("SEQUENCER", 160 - uiSpacedWidth("SEQUENCER", Arial_8_Bold, 1) / 2, 51, Arial_8_Bold, UI_TITLE, 1);
+  renderVoiceDots(245, 53);
+
+  char buf[48];
+  snprintf(buf, sizeof(buf), "SEQUENCE %03u", (unsigned)(currentSequenceIndex + 1));
+  uiSpacedText(buf, 18, 69, Arial_8_Bold, UI_SEQ_RED, 2);
+  uiText(uiFitText(buf, sizeof(buf), currentSequence.SequenceName.c_str(), Arial_18, 284), 18, 84, Arial_18, ENC_BR_COLOUR);
+  String patch = (cardStatus ? bankNames[currentBankIndex] : String("NO SD CARD"));
+  patch.trim();
+  patch += "  ";
+  patch += currentPatchName;
+  uiText(uiFitText(buf, sizeof(buf), patch.c_str(), Arial_10, 200), 18, 110, Arial_10, 0xAD97);
+  if (MIDIClkSignal)
+    uiSpacedText("MIDI CLK", 312 - uiSpacedWidth("MIDI CLK", Arial_8_Bold, 1), 111, Arial_8_Bold, UI_VOICE_ON, 1);
+  else
+  {
+    snprintf(buf, sizeof(buf), "BPM %.1f", currentSequence.bpm);
+    uiSpacedText(buf, 312 - uiSpacedWidth(buf, Arial_8_Bold, 1), 111, Arial_8_Bold, UI_DIM, 1);
+  }
+
+  // Overview panel
+  uiFillRoundRect5(4, 128, 312, 60, UI_PANEL);
+  tft.drawRoundRect(4, 128, 312, 60, 5, UI_EDGE);
+  const uint8_t len = min(currentSequence.length, (uint8_t)64);
+  uint8_t lo = 127, hi = 0;
+  for (uint8_t s = 0; s < len; s++)
+  {
+    const uint8_t n = currentSequence.Notes[s];
+    if (n > 0 && n != LATCHED_NOTE)
+    {
+      lo = min(lo, n);
+      hi = max(hi, n);
+    }
+  }
+  const bool running = currentSequence.running;
+  const uint8_t playing = seqPlayingStep();
+  for (uint8_t s = 0; s < 64; s++)
+  {
+    const int16_t sx = 12 + (s * 23) / 5; // 4.6 px a step
+    if (s % 16 == 0)
+    {
+      tft.drawFastVLine(sx - 1, 134, 41, 0x2987); // #2A323C
+      char bar[2] = {(char)('1' + s / 16), 0};
+      uiText(bar, sx + 1, 177, Arial_8_Bold, 0x4A8B); // #4A535D
+    }
+    if (s >= len)
+      continue;
+    const uint8_t n = currentSequence.Notes[s];
+    if (n == 0 || n == LATCHED_NOTE)
+      continue;
+    const int16_t y = hi > lo ? 170 - (n - lo) * 34 / (hi - lo) : 153;
+    uiFillRect(sx, y, 3, 3, running && s == playing ? ENC_BR_COLOUR : UI_VALUE);
+  }
+  if (running)
+    tft.drawFastVLine(12 + (playing * 23) / 5 + 1, 132, 45, ENC_BL_COLOUR);
+  const int16_t ex = 12 + (len * 23) / 5 - 1;
+  for (int16_t y = 132; y < 177; y += 4)
+    tft.drawFastVLine(ex, y, 2, ENC_TR_COLOUR);
+  if (running)
+  {
+    snprintf(buf, sizeof(buf), "PLAYING  %s", SEQPOSSTR[playing].c_str());
+    uiText(buf, 299, 177, Arial_8_Bold, ENC_BL_COLOUR, ALIGN_RIGHT);
+  }
+  else
+    uiText("STOPPED", 299, 177, Arial_8_Bold, UI_DIM, ALIGN_RIGHT);
+
+  renderCorners();
+}
+
+// Step x on the piano roll: a gap after every beat and a wider one after every bar
+static inline int16_t seqStepX(uint8_t s) { return 37 + s * 4 + s / 4 + (s / 16) * 2; }
+
+// Compact corner: triangle, then label (encoder colour) and value on one line
+FLASHMEM void renderCompactCorner(uint8_t enc, const String &value)
+{
+  const EncoderMappingStruct &e = encMap[enc];
+  if (!e.active)
+    return;
+  static const uint16_t COLOUR[4] = {ENC_TR_COLOUR, ENC_BR_COLOUR, ENC_TL_COLOUR, ENC_BL_COLOUR};
+  const uint16_t c = COLOUR[enc];
+  const bool left = enc == ENC_TL || enc == ENC_BL, top = enc == ENC_TL || enc == ENC_TR;
+  const int16_t y = top ? 2 : 222;
+  if (enc == ENC_TL)
+    tft.fillTriangle(0, 0, 9, 0, 0, 9, c);
+  else if (enc == ENC_TR)
+    tft.fillTriangle(319, 0, 310, 0, 319, 9, c);
+  else if (enc == ENC_BL)
+    tft.fillTriangle(0, 239, 9, 239, 0, 230, c);
+  else
+    tft.fillTriangle(319, 239, 310, 239, 319, 230, c);
+  // Label (bold 11) on the value's (13) baseline
+  if (left)
+  {
+    const int16_t w = uiText(e.ParameterStr, 12, y + 2, Arial_11_Bold, c);
+    uiText(value, 12 + w + 6, y, Arial_13, UI_VALUE);
+  }
+  else
+  {
+    const int16_t w = uiText(e.ParameterStr, 308, y + 2, Arial_11_Bold, c, ALIGN_RIGHT);
+    uiText(value, 308 - w - 6, y, Arial_13, UI_VALUE, ALIGN_RIGHT);
+  }
+}
+
+FLASHMEM void renderSequencerEditScreen()
+{
+  static const uint16_t KEY_WHITE = 0xDEFC; // #D8DEE4
+  static const bool BLACK_KEY[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
+  uiClearBlack();
+  const int base = (seqCurrentOctPos + 1) * 12; // note of the bottom row
+  const uint8_t len = min(currentSequence.length, (uint8_t)64);
+  const int noteRow = (int)currentSeqNote - base;
+  const uint8_t pos = min(currentSeqPosition, (uint8_t)63);
+
+  // Keyboard: every row a white key, black keys drawn over it, C rows labelled
+  char buf[8];
+  for (uint8_t r = 0; r < 24; r++)
+  {
+    const int16_t y = 20 + (23 - r) * 8;
+    const int note = base + r;
+    uiFillRect(0, y, 28, note % 12 == 0 ? 8 : 7, KEY_WHITE); // C keys fill the gap below, for the label
+    if (BLACK_KEY[note % 12])
+      uiFillRect(0, y, 17, 7, 0x0021); // #05070A
+    if (note % 12 == 0)
+    {
+      snprintf(buf, sizeof(buf), "C%d", note / 12 - 2);
+      uiText(buf, 26, y, Arial_8_Bold, 0x3A09, ALIGN_RIGHT); // #3A424C
+    }
+  }
+
+  // Cursor bands: Note row (yellow tint) and Position column (orange tint)
+  if (noteRow >= 0 && noteRow < 24)
+    uiFillRect(35, 20 + (23 - noteRow) * 8 - 1, 282, 8, ENC_BR_TINT);
+  uiFillRect(seqStepX(pos) - 1, 19, 5, 194, ENC_BL_TINT);
+
+  // Grid: a row of cell colours, then its 6 pixel lines
+  uint16_t *fb = tft.getFrameBuffer();
+  int16_t xs[64];
+  for (uint8_t s = 0; s < 64; s++)
+    xs[s] = seqStepX(s);
+  uint16_t colours[64];
+  for (uint8_t r = 0; r < 24; r++)
+  {
+    const int note = base + r;
+    const bool black = BLACK_KEY[note % 12];
+    for (uint8_t s = 0; s < 64; s++)
+    {
+      uint16_t c;
+      if (s >= len)
+        c = 0x0862; // #0C0F13
+      else if (black)
+        c = 0x10C4; // #141920
+      else
+        c = s % 4 ? 0x1925 : 0x2987; // #1E252E, first step of a beat #28303A
+      if (s < len && currentSequence.Notes[s] == note)
+        c = UI_VALUE;
+      if (s == pos && r == noteRow)
+        c = ENC_BR_COLOUR;
+      colours[s] = c;
+    }
+    const int16_t y = 20 + (23 - r) * 8;
+    for (uint8_t line = 0; line < 6; line++)
+    {
+      uint16_t *row = fb + (y + line) * 320;
+      for (uint8_t s = 0; s < 64; s++)
+      {
+        uint16_t *p = row + xs[s];
+        p[0] = p[1] = p[2] = colours[s];
+      }
+    }
+  }
+
+  // Length marker (TR) and playhead
+  uiFillRect(seqStepX(len) - 1, 17, 2, 198, ENC_TR_COLOUR);
+  if (currentSequence.running)
+    tft.drawFastVLine(seqStepX(seqPlayingStep()) + 1, 17, 198, ENC_BL_COLOUR);
+
+  // REC chip while recording
+  if (currentSequence.recording)
+  {
+    tft.fillRoundRect(145, 3, 30, 13, 2, UI_SEQ_RED);
+    uiText("REC", 160, 6, Arial_8_Bold, ILI9341_BLACK, ALIGN_CENTRE);
+  }
+
+  // Compact corners, values as the old page showed them
+  renderCompactCorner(ENC_TL, encMap[ENC_TL].ValueStr);
+  renderCompactCorner(ENC_TR, SEQPOSSTR[max(currentSequence.length, (uint8_t)1) - 1] + "-" + String(currentSequence.length));
+  renderCompactCorner(ENC_BL, SEQPOSSTR[pos] + "-" + String(pos + 1));
+  renderCompactCorner(ENC_BR, NOTENAME[currentSeqNote & 127]);
+}
+
 #endif
