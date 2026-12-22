@@ -741,14 +741,16 @@ FLASHMEM void uiClearBlack()
     uiFill16(tft.getFrameBuffer(), 0, 320 * 240, UI_BG);
 }
 
-// A filled rounded rect (radius 5): the library draws the two rounded ends, the middle rows
-// are written a row at a time
-FLASHMEM void uiFillRoundRect5(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t colour)
+// A filled rounded rect: the library draws the two rounded ends, the middle rows are written
+// a row at a time
+FLASHMEM void uiFillRoundRectR(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, uint16_t colour)
 {
-  tft.fillRoundRect(x, y, w, 10, 5, colour);
-  tft.fillRoundRect(x, y + h - 10, w, 10, 5, colour);
-  uiFillRect(x, y + 5, w, h - 10, colour);
+  tft.fillRoundRect(x, y, w, 2 * r, r, colour);
+  tft.fillRoundRect(x, y + h - 2 * r, w, 2 * r, r, colour);
+  uiFillRect(x, y + r, w, h - 2 * r, colour);
 }
+
+FLASHMEM void uiFillRoundRect5(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t colour) { uiFillRoundRectR(x, y, w, h, 5, colour); }
 
 // Clears the screen and draws the header band and an empty panel
 FLASHMEM void renderEditFrame(const char *title, uint8_t pages, uint8_t current, bool perf = false)
@@ -3095,6 +3097,116 @@ FLASHMEM void renderSequencerEditScreen()
   renderCompactCorner(ENC_TR, SEQPOSSTR[max(currentSequence.length, (uint8_t)1) - 1] + "-" + String(currentSequence.length));
   renderCompactCorner(ENC_BL, SEQPOSSTR[pos] + "-" + String(pos + 1));
   renderCompactCorner(ENC_BR, NOTENAME[currentSeqNote & 127]);
+}
+
+// ---------- Performance pages ----------
+// Performance: header band with the PER chip, the performance number (orange) and name, its
+// bank and patch, the MIDI and clock line, the voice cells and the peak meter. The corners
+// are the performance's assigned parameters.
+// Encoder edit: a drawing of the front panel, each encoder ringed in its colour with its
+// pointer at the parameter chosen, around a small screen with the performance.
+// MIDI edit: header band and the performance block.
+
+// Number and name (on one baseline), then "Bank  Patch" in yellow
+FLASHMEM void renderPerformanceBlock(int16_t numY)
+{
+  char num[8], buf[48];
+  snprintf(num, sizeof(num), "%03u", (unsigned)(currentPerformanceIndex + 1));
+  uiSpacedText(num, 18, numY, Arial_28_Bold, ENC_BL_COLOUR, -1);
+  const int16_t base = numY + Arial_28_Bold.cap_height;
+  const int16_t nameX = 18 + uiSpacedWidth(num, Arial_28_Bold, -1) + 10;
+  static const ILI9341_t3_font_t *const NAME_FONTS[4] = {&Arial_18, &Arial_16, &Arial_14, &Arial_12};
+  uint8_t f = 0;
+  while (f < 3 && nameX + uiTextWidth(currentPerformance.performanceName.c_str(), *NAME_FONTS[f]) > 300)
+    f++;
+  uiText(uiFitText(buf, sizeof(buf), currentPerformance.performanceName.c_str(), *NAME_FONTS[f], 300 - nameX),
+         nameX, base - NAME_FONTS[f]->cap_height, *NAME_FONTS[f], UI_VALUE);
+  // Multitimbrality isn't supported yet: the first patch
+  String bank = bankNames[min(currentPerformance.patches[0].bankIndex, (uint8_t)7)];
+  bank.trim();
+  String line = bank + "  " + currentPerformance.patches[0].patchName;
+  uiText(uiFitText(buf, sizeof(buf), line.c_str(), Arial_10, 280), 20, base + 9, Arial_10, ENC_BR_COLOUR);
+}
+
+FLASHMEM void renderPerformanceScreen()
+{
+  uiClearBlack();
+  renderHeader("PERFORMANCE", 0, 0, true);
+  renderPerformanceBlock(74);
+  // MIDI and clock
+  char midi[40], clk[16];
+  uiMidiCaption(midi, sizeof(midi));
+  if (MIDIClkSignal)
+    strcpy(clk, "MIDI CLK");
+  else
+    snprintf(clk, sizeof(clk), "BPM %.1f", currentSequence.bpm);
+  const int16_t x = uiDrawText(midi, 20, 136, Arial_8_Bold, UI_DIM);
+  uiText(clk, x + 10, 136, Arial_8_Bold, MIDIClkSignal ? UI_VOICE_ON : UI_DIM);
+  renderVoiceCells(20, 152);
+  renderPeakMeter(306, 184);
+  renderCorners();
+}
+
+FLASHMEM void renderPerformanceMidiScreen()
+{
+  uiClearBlack();
+  renderHeader("PERFORMANCE MIDI", 0, 0, true);
+  renderPerformanceBlock(74);
+  renderCorners();
+}
+
+// Corner with a fixed label and the encoder's value, no bar
+FLASHMEM void renderLabelledCorner(uint8_t enc, const char *label)
+{
+  const EncoderMappingStruct &e = encMap[enc];
+  if (!e.active)
+    return;
+  const uint16_t colour = encTriColour[enc];
+  const bool top = enc == ENC_TL || enc == ENC_TR, left = enc == ENC_TL || enc == ENC_BL;
+  if (enc == ENC_TL)
+    tft.fillTriangle(0, 0, 11, 0, 0, 11, colour);
+  else if (enc == ENC_TR)
+    tft.fillTriangle(319, 0, 308, 0, 319, 11, colour);
+  else if (enc == ENC_BL)
+    tft.fillTriangle(0, 239, 11, 239, 0, 228, colour);
+  else
+    tft.fillTriangle(319, 239, 308, 239, 319, 228, colour);
+  uiText(label, left ? 14 : 306, top ? 2 : 223, Arial_13_Bold, colour, left ? ALIGN_LEFT : ALIGN_RIGHT);
+  if (e.ShowValue)
+    uiText(e.ValueStr, left ? 4 : 316, top ? 20 : 199, Arial_14, UI_VALUE, left ? ALIGN_LEFT : ALIGN_RIGHT);
+}
+
+FLASHMEM void renderPerformanceEncScreen()
+{
+  renderEditFrame("EDIT PERFORMANCE", 0, 0, true);
+  // Front panel and its screen
+  uiFillRoundRectR(60, 78, 200, 98, 8, 0x08A3);   // #0F141B
+  tft.drawRoundRect(60, 78, 200, 98, 8, 0x2146);  // #232B35
+  tft.fillRoundRect(130, 102, 60, 46, 2, 0x0021); // #05070A
+  tft.drawRoundRect(130, 102, 60, 46, 2, 0x2987); // #2A323C
+  char buf[32], num[8];
+  uiText(uiFitText(buf, sizeof(buf), currentPerformance.performanceName.c_str(), Arial_8_Bold, 54), 160, 114, Arial_8_Bold, UI_VALUE, ALIGN_CENTRE);
+  snprintf(num, sizeof(num), "%03u", (unsigned)(currentPerformanceIndex + 1));
+  uiText(num, 160, 126, Arial_8_Bold, ENC_BL_COLOUR, ALIGN_CENTRE);
+  // Encoders in their places, the pointer turned through 270 degrees by the choice
+  static const uint8_t ENCS[4] = {ENC_TL, ENC_TR, ENC_BL, ENC_BR};
+  static const int16_t CX[4] = {100, 220, 100, 220}, CY[4] = {100, 100, 154, 154};
+  static const uint16_t TINT[4] = {ENC_TL_TINT, ENC_TR_TINT, ENC_BL_TINT, ENC_BR_TINT};
+  for (uint8_t i = 0; i < 4; i++)
+  {
+    const EncoderMappingStruct &e = encMap[ENCS[i]];
+    const uint16_t c = encTriColour[ENCS[i]];
+    tft.fillCircle(CX[i], CY[i], 12, TINT[i]);
+    tft.drawCircle(CX[i], CY[i], 12, c);
+    tft.drawCircle(CX[i], CY[i], 11, c);
+    const float frac = e.Range > 0 ? (float)e.Value / e.Range : 0.5f;
+    const float a = (-135.0f + 270.0f * constrain(frac, 0.0f, 1.0f)) * (float)M_PI / 180.0f;
+    const int16_t px = CX[i] + (int16_t)lroundf(9.0f * sinf(a)), py = CY[i] - (int16_t)lroundf(9.0f * cosf(a));
+    uiThickLine(CX[i], CY[i], px, py, c);
+  }
+  uiText("TURN TO ASSIGN  PUSH TO CONFIRM", 160, 179, Arial_8_Bold, UI_DIM, ALIGN_CENTRE);
+  for (uint8_t i = 0; i < 4; i++)
+    renderLabelledCorner(ENCS[i], "Encoder");
 }
 
 #endif

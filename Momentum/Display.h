@@ -1171,89 +1171,17 @@ FLASHMEM void renderPerformanceName()
 
 FLASHMEM void renderPerformancePage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  renderMidiClk();
-  renderArpIndicator();
-  renderSeqIndicator();
-  renderKeyboardIndicator();
-  renderPerfIndicator();
-  renderPeak();
-  renderMIDI();
-  renderVoiceGrid();
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_ORANGE);
-  tft.setTextDatum(TL_DATUM);
-  switch (currentPerformanceIndex)
-  {
-  case 0 ... 8:
-    tft.drawString("00" + String(currentPerformanceIndex + 1), 45, 94);
-    break;
-  case 9 ... 98:
-    tft.drawString("0" + String(currentPerformanceIndex + 1), 45, 94);
-    break;
-  default:
-    tft.drawString(String(currentPerformanceIndex + 1), 45, 94);
-  }
-  tft.drawString(currentPerformance.performanceName, 100, 94);
-  currentPerformance.performanceName.length() > 12 ? tft.setFont(Arial_12) : tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.drawString(currentPerformance.patches[0].patchName, 45, 120);
-  renderCorners();
+  renderPerformanceScreen();
 }
 
 FLASHMEM void renderPerformanceMidiEditPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Edit Performance", 160, 59);
-  tft.drawString("Choose MIDI", 160, 79);
-  tft.drawFastHLine(10, 102, tft.width() - 20, ILI9341_RED);
-  renderPerformanceName();
-  renderCorners();
+  renderPerformanceMidiScreen();
 }
 
 FLASHMEM void renderPerformanceEncEditPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Edit Performance", 160, 59);
-  tft.drawString("Choose Encoders", 160, 79);
-  tft.drawFastHLine(10, 102, tft.width() - 20, ILI9341_RED);
-
-  renderPerformanceName();
-
-  // ENC_TL
-  tft.fillTriangle(0, 0, 0, 14, 14, 0, encTriColour[ENC_TL]);
-  tft.fillTriangle(2, 2, 2, 10, 10, 2, ILI9341_BLACK);
-  tft.setTextColor(encTriColour[ENC_TL]);
-  tft.setTextDatum(TL_DATUM);
-  tft.setFont(Arial_13);
-  tft.drawString(encMap[ENC_TL].ValueStr, 14, 27);
-
-  // ENC_TR
-  tft.fillTriangle(305, 0, 319, 0, 319, 14, encTriColour[ENC_TR]);
-  tft.fillTriangle(309, 2, 317, 2, 317, 10, ILI9341_BLACK);
-  tft.setTextColor(encTriColour[ENC_TR]);
-  tft.setTextDatum(TR_DATUM);
-  tft.drawString(encMap[ENC_TR].ValueStr, 303, 7);
-
-  // ENC_BR
-  tft.fillTriangle(305, 239, 319, 239, 319, 225, encTriColour[ENC_BR]);
-  tft.fillTriangle(309, 237, 317, 237, 317, 229, ILI9341_BLACK);
-  tft.setTextColor(encTriColour[ENC_BR]);
-  tft.setTextDatum(TR_DATUM);
-  tft.drawString(encMap[ENC_BR].ValueStr, 303, 196);
-
-  // ENC_BL
-  tft.fillTriangle(0, 225, 0, 239, 14, 239, encTriColour[ENC_BL]);
-  tft.fillTriangle(2, 229, 2, 237, 10, 237, ILI9341_BLACK);
-  tft.setTextColor(encTriColour[ENC_BL]);
-  tft.setTextDatum(TL_DATUM);
-  tft.drawString(encMap[ENC_BL].ValueStr, 14, 220);
+  renderPerformanceEncScreen();
 }
 
 FLASHMEM void renderPerformancePatchEditPage()
