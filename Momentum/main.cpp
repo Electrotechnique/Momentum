@@ -24,7 +24,7 @@
 ------------------------------------------------
             ELECTROTECHNIQUE MOMENTUM
   Teensy MicroMod based Synthesizer - 12 voices
-  Firmware Rev 2.10
+  Firmware Rev 2.11
 ------------------------------------------------
 
   Arduino IDE Tools Settings:
