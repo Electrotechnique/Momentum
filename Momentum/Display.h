@@ -1095,8 +1095,7 @@ FLASHMEM void renderOscModPage(size_t no)
     renderLfoPage(false, 3);
     return;
   default:
-    renderEditFrame("OSC PITCH", 4, no);
-    renderCorners();
+    renderOscPitchPage();
     return;
   }
 }
@@ -1116,8 +1115,7 @@ FLASHMEM void renderFilterModPage(size_t no)
     renderLfoPage(true, no);
     return;
   }
-  renderEditFrame("FILTER MOD", 3, no);
-  renderCorners();
+  renderFilterModPage3();
 }
 
 FLASHMEM void renderAmpPage(size_t no)

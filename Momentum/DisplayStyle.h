@@ -1777,72 +1777,117 @@ FLASHMEM void renderOscFxPage()
   renderCorners();
 }
 
-// ---------- Amplifier page 2 ----------
-// Quadrants. TL: the envelope shape, attack and decay. BL: velocity to level, the curve the
-// amp uses. BR: voice mode chips in the order the encoder steps through them. TR: unused.
+// ---------- Quadrant pages: shared pieces ----------
 
+// Caption "a -> b" with a drawn arrow (the font has no arrow). x is the left or right edge.
+FLASHMEM void uiArrowCaption(const char *a, const char *b, int16_t x, int16_t y, uint16_t colour, TextAlign align = ALIGN_LEFT)
+{
+  const int16_t wa = uiTextWidth(a, Arial_8_Bold), wb = uiTextWidth(b, Arial_8_Bold);
+  if (align == ALIGN_RIGHT)
+    x -= wa + 20 + wb;
+  uiText(a, x, y, Arial_8_Bold, colour);
+  tft.drawFastHLine(x + wa + 4, y + 3, 9, colour);
+  tft.fillTriangle(x + wa + 13, y, x + wa + 16, y + 3, x + wa + 13, y + 6, colour);
+  uiText(b, x + wa + 20, y, Arial_8_Bold, colour);
+}
+
+// A mod wheel: a rounded slot filled from the bottom by frac
+FLASHMEM void uiWheel(int16_t x, int16_t y, int16_t w, int16_t h, float frac, uint16_t fill, uint16_t edge, uint16_t colour)
+{
+  tft.fillRoundRect(x, y, w, h, 4, fill);
+  tft.drawRoundRect(x, y, w, h, 4, edge);
+  const int16_t fh = (int16_t)lroundf(h * constrain(frac, 0.0f, 1.0f));
+  if (fh > 0)
+    tft.fillRoundRect(x, y + h - fh, w, fh, min((int16_t)2, (int16_t)(fh / 2)), colour);
+}
+
+// Envelope shape: the caption and attack and decay mini curves, top left quadrant
 #define AMPS_ATT_X0 18
 #define AMPS_DEC_X0 84
 #define AMPS_MINI_N 61
 #define AMPS_MINI_BASE 120
 #define AMPS_MINI_H 34
-#define AMPS_VEL_X0 18
-#define AMPS_VEL_N 133
-#define AMPS_VEL_BASE 178
 
-struct AmpShapeCache
+struct EnvShapeMini
 {
   bool valid = false;
-  uint8_t shapeIdx = 0, velSens = 0;
-  int16_t att[AMPS_MINI_N], dec[AMPS_MINI_N], vel[AMPS_VEL_N];
-  String shapeStr;
-} ampShapeCache;
+  uint8_t idx = 0;
+  int16_t att[AMPS_MINI_N], dec[AMPS_MINI_N];
+  String str;
+} ampShapeMini, filterShapeMini;
 
-FLASHMEM void renderAmpVoicePage()
+FLASHMEM void renderEnvShapeMini(EnvShapeMini &m, uint8_t shapeIdx)
 {
-  AmpShapeCache &c = ampShapeCache;
-  const uint8_t shapeIdx = min(currentPatch.AmpEnvShape, (uint8_t)17);
-  const uint8_t velSens = min(currentPatch.VelocitySensitivity, (uint8_t)4);
-  if (!c.valid || c.shapeIdx != shapeIdx || c.velSens != velSens)
+  shapeIdx = min(shapeIdx, (uint8_t)17);
+  if (!m.valid || m.idx != shapeIdx)
   {
     const int8_t shape = ENVSHAPE[shapeIdx];
     const bool expo = shape >= -8 && shape <= 8;
     for (uint8_t i = 0; i < AMPS_MINI_N; i++)
     {
       const float t = (float)i / (AMPS_MINI_N - 1);
-      c.att[i] = AMPS_MINI_BASE - (int16_t)lroundf(AMPS_MINI_H * envAttackLevel(t, shape));
-      c.dec[i] = AMPS_MINI_BASE - (int16_t)lroundf(AMPS_MINI_H * (expo ? expf(-3.0f * t) : 1.0f - t));
+      m.att[i] = AMPS_MINI_BASE - (int16_t)lroundf(AMPS_MINI_H * envAttackLevel(t, shape));
+      m.dec[i] = AMPS_MINI_BASE - (int16_t)lroundf(AMPS_MINI_H * (expo ? expf(-3.0f * t) : 1.0f - t));
     }
+    m.str = String("ENV SHAPE  ") + EnvShapeStr[shapeIdx];
+    m.str.toUpperCase();
+    if (!expo)
+      m.str = "ENV SHAPE  LINEAR";
+    m.idx = shapeIdx;
+    m.valid = true;
+  }
+  uiText(m.str, 16, 73, Arial_8_Bold, ENC_TL_COLOUR);
+  uiAreaFill(AMPS_ATT_X0, m.att, AMPS_MINI_N, AMPS_MINI_BASE, ENC_TL_TINT);
+  uiCurve(AMPS_ATT_X0, m.att, AMPS_MINI_N, ENC_TL_COLOUR, true);
+  uiAreaFill(AMPS_DEC_X0, m.dec, AMPS_MINI_N, AMPS_MINI_BASE, ENC_TL_TINT);
+  uiCurve(AMPS_DEC_X0, m.dec, AMPS_MINI_N, ENC_TL_COLOUR, true);
+}
+
+// The quadrant dividers
+FLASHMEM void renderQuadrants()
+{
+  tft.drawFastVLine(160, 72, 111, UI_EDGE);
+  tft.drawFastHLine(12, 127, 297, UI_EDGE);
+}
+
+// ---------- Amplifier page 2 ----------
+// Quadrants. TL: the envelope shape, attack and decay. BL: velocity to level, the curve the
+// amp uses. BR: voice mode chips in the order the encoder steps through them. TR: unused.
+
+#define AMPS_VEL_X0 18
+#define AMPS_VEL_N 133
+#define AMPS_VEL_BASE 178
+
+struct AmpVelocityCache
+{
+  bool valid = false;
+  uint8_t velSens = 0;
+  int16_t vel[AMPS_VEL_N];
+} ampVelocityCache;
+
+FLASHMEM void renderAmpVoicePage()
+{
+  AmpVelocityCache &c = ampVelocityCache;
+  const uint8_t velSens = min(currentPatch.VelocitySensitivity, (uint8_t)4);
+  if (!c.valid || c.velSens != velSens)
+  {
     for (uint8_t i = 0; i < AMPS_VEL_N; i++)
       c.vel[i] = AMPS_VEL_BASE - (int16_t)lroundf(30.0f * VELOCITY[velSens][i * 127 / (AMPS_VEL_N - 1)]);
-    c.shapeStr = String("ENV SHAPE  ") + EnvShapeStr[shapeIdx];
-    c.shapeStr.toUpperCase();
-    if (!expo)
-      c.shapeStr = "ENV SHAPE  LINEAR";
-    c.shapeIdx = shapeIdx;
     c.velSens = velSens;
     c.valid = true;
   }
 
   renderEditFrame("AMPLIFIER", 3, 2);
-  tft.drawFastVLine(160, 72, 111, UI_EDGE);
-  tft.drawFastHLine(12, 127, 297, UI_EDGE);
+  renderQuadrants();
 
   // Envelope shape (TL)
-  uiText(c.shapeStr, 16, 73, Arial_8_Bold, ENC_TL_COLOUR);
-  uiAreaFill(AMPS_ATT_X0, c.att, AMPS_MINI_N, AMPS_MINI_BASE, ENC_TL_TINT);
-  uiCurve(AMPS_ATT_X0, c.att, AMPS_MINI_N, ENC_TL_COLOUR, true);
-  uiAreaFill(AMPS_DEC_X0, c.dec, AMPS_MINI_N, AMPS_MINI_BASE, ENC_TL_TINT);
-  uiCurve(AMPS_DEC_X0, c.dec, AMPS_MINI_N, ENC_TL_COLOUR, true);
+  renderEnvShapeMini(ampShapeMini, currentPatch.AmpEnvShape);
 
   // TR is unused
   tft.drawFastHLine(228, 101, 12, 0x3A09); // #3A424C
 
   // Velocity to level (BL)
-  const int16_t w = uiText("VELOCITY", 16, 133, Arial_8_Bold, ENC_BL_COLOUR);
-  tft.drawFastHLine(16 + w + 4, 136, 9, ENC_BL_COLOUR);
-  tft.fillTriangle(16 + w + 13, 133, 16 + w + 16, 136, 16 + w + 13, 139, ENC_BL_COLOUR);
-  uiText("LEVEL", 16 + w + 20, 133, Arial_8_Bold, ENC_BL_COLOUR);
+  uiArrowCaption("VELOCITY", "LEVEL", 16, 133, ENC_BL_COLOUR);
   tft.drawFastVLine(AMPS_VEL_X0, AMPS_VEL_BASE - 32, 33, 0x3984); // #3A3020
   tft.drawFastHLine(AMPS_VEL_X0, AMPS_VEL_BASE, AMPS_VEL_N, 0x3984);
   uiCurve(AMPS_VEL_X0, c.vel, AMPS_VEL_N, ENC_BL_COLOUR, true);
@@ -2121,6 +2166,207 @@ FLASHMEM void renderReverbPage()
 
   // Mix (BR)
   renderWetBar(g->getReverbEffectMix() / 2.0f, nullptr, 0);
+
+  renderCorners();
+}
+
+// ---------- Osc Pitch page (Osc Mod 4) ----------
+// Quadrants mirroring the encoders. TL: the pitch envelope, which is the filter envelope's
+// shape, up or down by the amount. TR: pitch LFO retrigger OFF / ON. BL: the bend range on a
+// +/-12 semitone ruler. BR: the mod wheel's depth, which it adds to the pitch LFO (vibrato).
+
+#define PENV_X0 16
+#define PENV_N 137 // x 16..152
+#define PENV_MID 103
+#define PENV_XS1 111 // end of the sustain
+
+struct PitchEnvCache
+{
+  bool valid = false;
+  uint8_t a = 0, d = 0, r = 0, shapeIdx = 0, amount = 0;
+  float s = 0.0f;
+  int16_t y[PENV_N];
+} pitchEnvCache;
+
+FLASHMEM void renderOscPitchPage()
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  PitchEnvCache &c = pitchEnvCache;
+  const uint8_t a = currentPatch.FilterAttack & 127, d = currentPatch.FilterDecay & 127, r = currentPatch.FilterRelease & 127;
+  const float s = constrain(g->getFilterSustain(), 0.0f, 1.0f);
+  const uint8_t shapeIdx = min(currentPatch.FilterEnvShape, (uint8_t)17);
+  const uint8_t amount = currentPatch.PitchEnv & 127;
+  const float amt = constrain(g->getPitchEnvelope(), -1.0f, 1.0f);
+  if (!c.valid || c.a != a || c.d != d || c.r != r || c.s != s || c.shapeIdx != shapeIdx || c.amount != amount)
+  {
+    // The filter envelope as the Filter Envelope page draws it, in a quarter of the width
+    const int8_t shape = ENVSHAPE[shapeIdx];
+    const bool expo = shape >= -8 && shape <= 8;
+    const int16_t aw = a * 29 / 127, dw = d * 33 / 127, rw = r * 40 / 127;
+    const int16_t xA1 = PENV_X0 + aw, xD1 = xA1 + dw, xR1 = PENV_XS1 + rw;
+    auto decay = [&](int16_t x) -> float
+    {
+      if (expo)
+        return dw > 0 ? s + (1.0f - s) * expf(-2.0f * (x - xA1) / dw) : s;
+      return x < xD1 ? 1.0f - (1.0f - s) * (x - xA1) / dw : s;
+    };
+    const float relStart = decay(PENV_XS1);
+    const float h = 18.0f * sqrtf(fabsf(amt)) * (amt < 0.0f ? -1.0f : 1.0f);
+    for (int16_t i = 0; i < PENV_N; i++)
+    {
+      const int16_t x = PENV_X0 + i;
+      float level;
+      if (x <= xA1)
+        level = aw > 0 ? envAttackLevel((float)(x - PENV_X0) / aw, shape) : 1.0f;
+      else if (x <= PENV_XS1)
+        level = decay(x);
+      else if (expo)
+        level = rw > 0 ? relStart * expf(-2.0f * (x - PENV_XS1) / rw) : 0.0f;
+      else
+        level = x < xR1 ? relStart * (1.0f - (float)(x - PENV_XS1) / rw) : 0.0f;
+      c.y[i] = PENV_MID - (int16_t)lroundf(h * constrain(level, 0.0f, 1.0f));
+    }
+    c.a = a;
+    c.d = d;
+    c.r = r;
+    c.s = s;
+    c.shapeIdx = shapeIdx;
+    c.amount = amount;
+    c.valid = true;
+  }
+
+  renderEditFrame("OSC PITCH", 4, 4);
+  renderQuadrants();
+
+  // Pitch envelope (TL)
+  char buf[32];
+  snprintf(buf, sizeof(buf), amt > 0.0f ? "PITCH ENV +%.2f" : "PITCH ENV %.2f", amt);
+  uiText(buf, 16, 73, Arial_8_Bold, ENC_TL_COLOUR);
+  uiText("F.ENV", 152, 73, Arial_8_Bold, UI_DIM, ALIGN_RIGHT);
+  tft.drawFastHLine(PENV_X0, PENV_MID, PENV_N, UI_GRID);
+  if (amt == 0.0f)
+    tft.drawFastHLine(PENV_X0, PENV_MID, PENV_N, UI_DIM);
+  else
+  {
+    uiAreaFill(PENV_X0, c.y, PENV_N, PENV_MID, ENC_TL_TINT);
+    uiCurve(PENV_X0, c.y, PENV_N, ENC_TL_COLOUR, true);
+  }
+
+  // Pitch LFO retrigger (TR)
+  uiText("PITCH LFO RETRIG", 304, 73, Arial_8_Bold, ENC_TR_COLOUR, ALIGN_RIGHT);
+  const bool retrig = g->getPitchLfoRetrig();
+  static const char *const STATES[2] = {"OFF", "ON"};
+  for (uint8_t i = 0; i < 2; i++)
+  {
+    const int16_t x = 200 + i * 54;
+    if ((i == 1) == retrig)
+    {
+      tft.fillRoundRect(x, 92, 48, 16, 2, ENC_TR_COLOUR);
+      uiText(STATES[i], x + 24, 96, Arial_8_Bold, ILI9341_BLACK, ALIGN_CENTRE);
+    }
+    else
+    {
+      tft.drawRoundRect(x, 92, 48, 16, 2, 0x29A9);                     // #2A3448
+      uiText(STATES[i], x + 24, 96, Arial_8_Bold, 0x4ACF, ALIGN_CENTRE); // #4A5878
+    }
+  }
+
+  // Bend range (BL), +/-12 semitones
+  const uint8_t bend = min(currentPatch.PitchBend, (uint8_t)12);
+  if (bend == 0)
+    uiText("PITCH BEND OFF", 16, 133, Arial_8_Bold, UI_DIM);
+  else
+  {
+    snprintf(buf, sizeof(buf), "PITCH BEND +/-%d", bend);
+    uiText(buf, 16, 133, Arial_8_Bold, ENC_BL_COLOUR);
+  }
+  tft.drawFastHLine(16, 162, 137, 0x3984); // #3A3020
+  for (int8_t st = -12; st <= 12; st++)
+  {
+    const int16_t x = 84 + (int16_t)lroundf(st * 5.5f);
+    tft.drawFastVLine(x, st % 12 ? 159 : 155, st % 12 ? 7 : 11, 0x49C4); // #4A3B20
+  }
+  if (bend > 0)
+  {
+    const int16_t half = (int16_t)lroundf(bend * 5.5f);
+    uiFillRect(84 - half, 159, 2 * half, 6, ENC_BL_COLOUR);
+  }
+  uiFillRect(83, 154, 2, 14, ENC_TL_COLOUR);
+
+  // Mod wheel to the pitch LFO (BR)
+  uiArrowCaption("MOD WHEEL", "PITCH LFO", 304, 133, ENC_BR_COLOUR, ALIGN_RIGHT);
+  const float depth = g->getPitchModWheelDepth();
+  uiWheel(227, 142, 18, 36, depth, 0x18C0, 0x4A40, ENC_BR_COLOUR); // #1A1A00, #4A4A00
+  snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(depth * 100.0f));
+  uiText(buf, 256, 157, Arial_8_Bold, ENC_BR_COLOUR);
+
+  renderCorners();
+}
+
+// ---------- Filter Mod page 3 ----------
+// Quadrants. TL: the filter envelope shape. TR: the mod wheel's depth on the cutoff. BL: how
+// velocity moves the cutoff (the curve the voices use). BR: key tracking as a slope over a
+// keyboard, with full tracking dashed.
+
+#define FVEL_X0 18
+#define FVEL_N 133
+#define FVEL_MID 162
+
+struct FilterVelocityCache
+{
+  bool valid = false;
+  uint8_t sens = 0;
+  int16_t y[FVEL_N];
+} filterVelocityCache;
+
+FLASHMEM void renderFilterModPage3()
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  FilterVelocityCache &c = filterVelocityCache;
+  const uint8_t sens = min(currentPatch.FilterVelocitySensitivity, (uint8_t)4);
+  if (!c.valid || c.sens != sens)
+  {
+    // As Voice::noteOn: -1..1 from the velocity curve, none when off
+    for (uint8_t i = 0; i < FVEL_N; i++)
+    {
+      const float v = sens ? 2.0f * VELOCITY[sens][i * 127 / (FVEL_N - 1)] - 1.0f : 0.0f;
+      c.y[i] = FVEL_MID - (int16_t)lroundf(15.0f * v);
+    }
+    c.sens = sens;
+    c.valid = true;
+  }
+
+  renderEditFrame("FILTER MOD", 3, 3);
+  renderQuadrants();
+
+  // Envelope shape (TL)
+  renderEnvShapeMini(filterShapeMini, currentPatch.FilterEnvShape);
+
+  // Mod wheel to the cutoff (TR)
+  uiArrowCaption("MOD WHEEL", "CUTOFF", 304, 73, ENC_TR_COLOUR, ALIGN_RIGHT);
+  const float depth = constrain(g->getfilterModWheelDepth(), 0.0f, 1.0f);
+  uiWheel(204, 88, 18, 34, depth, 0x0883, ENC_TR_TINT, ENC_TR_COLOUR); // #0E131A
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%d%%", (int)lroundf(depth * 100.0f));
+  uiText(buf, 234, 102, Arial_8_Bold, ENC_TR_COLOUR);
+
+  // Velocity to cutoff (BL)
+  uiArrowCaption("VELOCITY", "CUTOFF", 16, 133, sens ? ENC_BL_COLOUR : UI_DIM);
+  tft.drawFastVLine(FVEL_X0, 146, 33, 0x3984); // #3A3020
+  tft.drawFastHLine(FVEL_X0, 178, FVEL_N, 0x3984);
+  uiCurve(FVEL_X0, c.y, FVEL_N, sens ? ENC_BL_COLOUR : UI_DIM, true);
+  uiText("VEL", FVEL_X0 + FVEL_N - 1, 170, Arial_8_Bold, 0x6A84, ALIGN_RIGHT); // #6A5320
+
+  // Key tracking (BR) over 14 keys
+  const float kt = constrain(LINEAR[currentPatch.KeyTracking & 127], 0.0f, 1.0f);
+  snprintf(buf, sizeof(buf), "KEY TRACK %d%%", (int)lroundf(kt * 100.0f));
+  uiText(buf, 304, 133, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+  for (uint8_t i = 0; i < 14; i++)
+    uiFillRect(168 + i * 10, 172, 9, 8, 0x2945); // #2A2A2A
+  for (int16_t x = 168; x < 308; x += 4) // full tracking, dashed
+    tft.drawLine(x, 168 - (x - 168) * 26 / 140, x + 1, 168 - (x + 1 - 168) * 26 / 140, 0x4A40);
+  const int16_t yEnd = 168 - (int16_t)lroundf(26.0f * kt);
+  uiThickLine(168, 168, 308, yEnd, ENC_BR_COLOUR);
 
   renderCorners();
 }
