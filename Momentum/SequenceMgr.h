@@ -67,6 +67,17 @@ bool sequencerTimerStarted = false;
 boolean arpUp = true;
 uint8_t playBeat = 0;
 uint8_t previousArpNote = 0;
+// The last notes the arpeggio played, for the Arp 1 page. Only written here (a note as it is
+// played, the count reset by resetNotes for a new arpeggio), so the arp's timing is unchanged.
+#define ARP_HISTORY 16
+uint8_t arpHistory[ARP_HISTORY];
+volatile uint32_t arpHistoryCount = 0; // notes played since the arpeggio started
+
+inline void recordArpNote(uint8_t note)
+{
+    arpHistory[arpHistoryCount % ARP_HISTORY] = note;
+    arpHistoryCount++;
+}
 uint8_t arpStyle = UP;
 boolean arpHold = false;
 boolean arpStarted = false;
@@ -181,6 +192,7 @@ FLASHMEM void resetNotes()
     // Keys still down are forgotten, so their note-offs are ignored by the arp
     arpNotesHeld = 0;
     memset(arpKeysHeld, 0, sizeof(arpKeysHeld));
+    arpHistoryCount = 0;
 }
 
 FLASHMEM uint8_t getNotesInArp()
@@ -710,6 +722,7 @@ void noteOnRoutine()
                     randomPlay();
                 noteOn(midiChannel, arpNotes[playBeat] + (currentArpOct * 12) + (ARP_BASIS[arpBasis] * 12), arpVels[playBeat]);
                 previousArpNote = arpNotes[playBeat] + (currentArpOct * 12) + (ARP_BASIS[arpBasis] * 12);
+                recordArpNote(previousArpNote);
             }
             // if(DEBUG) Serial.printf("%d:%d %d  held:%d\n", currentArpOct, playBeat, arpUp, arpNotesHeld);
             //     decide what the next note is based on the mode.

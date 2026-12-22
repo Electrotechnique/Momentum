@@ -10,6 +10,8 @@
 //   'R'                      toggle sequence recording, as holding the Length encoder does
 //   'T'                      print the frame drawing times and audio CPU since the last 'T'
 //   'X'                      toggle timing the drawing alone (the scheduler is stopped during it)
+//   'A'                      start or stop the arpeggiator, as holding Button 2 does (from Main
+//                            to start it, from an arp page to stop it)
 
 #ifndef MOMENTUM_DEV_SERIAL_H
 #define MOMENTUM_DEV_SERIAL_H
@@ -87,6 +89,12 @@ FLASHMEM void serviceDevSerial()
   if (cmd == 'R')
   {
     currentSequence.recording = !currentSequence.recording;
+    return;
+  }
+  if (cmd == 'A')
+  {
+    buttonCallback(BUTTON_2, HELD);
+    Serial.printf("ARP %s\n", arpRunning ? "on" : "off");
     return;
   }
   if (cmd == 'K')

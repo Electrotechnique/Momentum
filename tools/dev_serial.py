@@ -77,6 +77,10 @@ def main(port, *cmds):
                 s.write(b"U" + bytes([int(cmds.pop(0))]))
             elif c == "rec":
                 s.write(b"R")
+            elif c == "arp":
+                s.reset_input_buffer()
+                s.write(b"A")
+                print(s.readline().decode(errors="replace").strip())
             elif c == "kbd":
                 s.write(b"K")
             elif c == "note":

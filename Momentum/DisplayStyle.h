@@ -2329,12 +2329,18 @@ FLASHMEM void renderFilterModPage3()
 }
 
 // ---------- Arpeggiator pages ----------
-// Page 1: the order the style plays an example chord in (C E G C, base octave), 16 steps in
-// light blue, worked out with the arpeggiator's own rules (Up & Down repeats the top and
-// bottom notes, Bounce doesn't). The white step moves at the tempo and division. Steps after
-// the last cycle are dim. Orange ticks mark the beats for the division.
+// Page 1, while the arpeggio plays: the last 16 notes it played (arpHistory), oldest on the
+// left, in rows by pitch with their names, the newest (sounding) one white. The beat lines
+// scroll with the notes.
+// Page 1 otherwise, captioned EXAMPLE: the order the style plays an example chord in (C E G C,
+// base octave), 16 steps in light blue, worked out with the arpeggiator's own rules (Up & Down
+// repeats the top and bottom notes, Bounce doesn't). The white step moves at the tempo and
+// division. Steps after the last cycle are dim.
+// Either way, orange ticks mark the beats for the division.
 // Page 2: a four octave keyboard with the octaves the arpeggio covers as a white bar (range,
-// TL) from the basis octave (light blue pointer, TR), relative to the octave played.
+// TL) from the basis octave (light blue pointer, TR), relative to the octave played. While the
+// arpeggio has notes, the keys it plays are lit light blue: the notes held, in each octave of
+// the range, relative to the octave of the lowest one.
 
 #define ARP_GX0 34 // grid x 34..302, a step every 16.75 px
 #define ARP_GX1 302
@@ -2362,7 +2368,22 @@ FLASHMEM const char *arpCyclesCaption(uint8_t cycles)
   return STR[min(cycles, (uint8_t)4)];
 }
 
-FLASHMEM void renderArpPage1()
+// Beat lines and the step ticks below the grid. first: the arpeggio step the first column is
+FLASHMEM void renderArpBeats(uint32_t first, uint8_t ppq)
+{
+  for (uint8_t st = 0; st <= 16; st++)
+  {
+    const bool beat = ((first + st) * ppq) % 24 == 0;
+    const int16_t x = st == 16 ? ARP_GX1 : arpStepX(st);
+    if (beat && st < 16)
+      tft.drawFastVLine(x, 76, 77, 0x1904);
+    tft.drawFastVLine(x, 162, beat ? 8 : 4, 0xB3A0);
+  }
+  tft.drawFastHLine(ARP_GX0, 162, ARP_GX1 - ARP_GX0 + 1, 0xB3A0);
+}
+
+// The example chord, in the order the style plays it
+FLASHMEM void renderArpExample(uint8_t style, uint8_t ppq)
 {
   // Row (0 = C3 .. 3 = C4) of each step
   static const uint8_t BOUNCE_ROWS[6] = {0, 1, 2, 3, 2, 1};
@@ -2370,11 +2391,6 @@ FLASHMEM void renderArpPage1()
   static const uint8_t ORDER_ROWS[4] = {1, 0, 2, 3}; // played E, C, G, C
   static const uint8_t RANDOM_ROWS[16] = {2, 0, 3, 1, 1, 3, 0, 2, 3, 2, 0, 0, 1, 3, 2, 1};
   static const char *const ROW_STR[4] = {"C3", "E3", "G3", "C4"};
-  const uint8_t style = min(arpStyle, (uint8_t)5);
-  const uint8_t division = min(arpDivision, (uint8_t)9);
-  const uint8_t ppq = ARP_DIVISION_24PPQ[division];
-
-  renderEditFrame("ARPEGGIATOR", 2, 1);
 
   // Note rows and beat lines
   for (uint8_t r = 0; r < 4; r++)
@@ -2383,15 +2399,8 @@ FLASHMEM void renderArpPage1()
     uiFillRect(ARP_GX0, cy - 8, ARP_GX1 - ARP_GX0, 16, 0x0883);
     uiText(ROW_STR[r], 14, cy - 4, Arial_8_Bold, UI_DIM);
   }
-  for (uint8_t st = 0; st <= 16; st++)
-  {
-    const bool beat = (st * ppq) % 24 == 0;
-    const int16_t x = st == 16 ? ARP_GX1 : arpStepX(st);
-    if (beat && st < 16)
-      tft.drawFastVLine(x, 76, 77, 0x1904);
-    tft.drawFastVLine(x, 162, beat ? 8 : 4, 0xB3A0);
-  }
-  tft.drawFastHLine(ARP_GX0, 162, ARP_GX1 - ARP_GX0 + 1, 0xB3A0);
+  renderArpBeats(0, ppq);
+  uiText("EXAMPLE", ARP_GX0, 67, Arial_8_Bold, UI_DIM);
 
   // Steps: the played ones light blue, the current one white, past the last cycle dim
   const uint8_t played = (arpCycles == ARP_INF || arpCycles == ARP_HOLD) ? 16 : min(16, arpCycleSteps(style) * arpCycles);
@@ -2425,6 +2434,83 @@ FLASHMEM void renderArpPage1()
     const uint16_t colour = st >= played ? ENC_TR_TINT : st == current ? ILI9341_WHITE : ENC_TR_COLOUR;
     tft.fillRoundRect(x, y, 11, 10, 2, colour);
   }
+}
+
+// Momentum's name for a MIDI note: note 60 is C3
+FLASHMEM void arpNoteName(uint8_t note, char *out)
+{
+  static const char *const NAMES[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+  sprintf(out, "%s%d", NAMES[note % 12], note / 12 - 2);
+}
+
+// The notes the arpeggio played last, oldest first, in rows by pitch
+FLASHMEM void renderArpLive(uint8_t ppq)
+{
+  const uint32_t count = arpHistoryCount; // Once: the main loop adds notes meanwhile
+  const uint8_t n = (uint8_t)min(count, (uint32_t)ARP_HISTORY);
+  uint8_t notes[ARP_HISTORY], pitches[ARP_HISTORY];
+  uint8_t k = 0; // different pitches, sorted low to high
+  for (uint8_t i = 0; i < n; i++)
+  {
+    const uint8_t note = arpHistory[(count - n + i) % ARP_HISTORY];
+    notes[i] = note;
+    uint8_t j = 0;
+    while (j < k && pitches[j] < note)
+      j++;
+    if (j < k && pitches[j] == note)
+      continue;
+    for (uint8_t m = k; m > j; m--)
+      pitches[m] = pitches[m - 1];
+    pitches[j] = note;
+    k++;
+  }
+
+  // Rows evenly spaced, at most 18 px apart, centred in y 90..144 (as the example's four)
+  const int16_t pitch = k > 1 ? min(18, 54 / (k - 1)) : 0;
+  const int16_t base = 144 - (54 - (k - 1) * pitch) / 2;
+  const int16_t gap = k > 1 ? pitch : 18; // room for each row
+  const int16_t h = gap >= 12 ? 10 : max((int16_t)2, gap);
+  const bool allNames = gap >= 10;
+  char name[6];
+  for (uint8_t r = 0; r < k; r++)
+  {
+    const int16_t cy = base - r * pitch;
+    if (allNames)
+      uiFillRect(ARP_GX0, cy - min(8, gap / 2 - 1), ARP_GX1 - ARP_GX0, min(16, gap - 2), 0x0883);
+    if (allNames || r == 0 || r == k - 1)
+    {
+      arpNoteName(pitches[r], name);
+      uiText(name, 14, cy - 4, Arial_8_Bold, UI_DIM);
+    }
+  }
+  renderArpBeats(count - n, ppq);
+
+  // Steps: light blue, the newest (sounding) one white
+  for (uint8_t i = 0; i < n; i++)
+  {
+    uint8_t r = 0;
+    while (pitches[r] != notes[i])
+      r++;
+    const int16_t x = arpStepX(i) + 3, y = base - r * pitch - h / 2;
+    const uint16_t colour = i == n - 1 ? ILI9341_WHITE : ENC_TR_COLOUR;
+    if (h >= 6)
+      tft.fillRoundRect(x, y, 11, h, 2, colour);
+    else
+      uiFillRect(x, y, 11, h, colour);
+  }
+}
+
+FLASHMEM void renderArpPage1()
+{
+  const uint8_t style = min(arpStyle, (uint8_t)5);
+  const uint8_t division = min(arpDivision, (uint8_t)9);
+  const uint8_t ppq = ARP_DIVISION_24PPQ[division];
+
+  renderEditFrame("ARPEGGIATOR", 2, 1);
+  if (arpRunning && getNotesInArp() > 0 && arpHistoryCount > 0)
+    renderArpLive(ppq);
+  else
+    renderArpExample(style, ppq);
 
   // Captions: division, style, cycles
   uiText(ARP_DIVISION_STR[division], 14, 175, Arial_8_Bold, ENC_BL_COLOUR);
@@ -2455,13 +2541,38 @@ FLASHMEM void renderArpPage2()
 
   renderEditFrame("ARPEGGIATOR", 2, 2);
 
+  // The keys the arpeggio plays: bit octave * 12 + semitone, for the four octaves shown
+  uint64_t litKeys = 0;
+  const uint8_t held = arpRunning ? getNotesInArp() : 0;
+  if (held > 0)
+  {
+    uint8_t lowest = 127;
+    for (uint8_t i = 0; i < held; i++)
+      lowest = min(lowest, arpNotes[i]);
+    for (uint8_t i = 0; i < held; i++)
+      for (int8_t o = lo; o < hi; o++)
+      {
+        const int8_t col = arpNotes[i] / 12 - lowest / 12 + o - w0;
+        if (col >= 0 && col < 4)
+          litKeys |= 1ULL << (col * 12 + arpNotes[i] % 12);
+      }
+  }
+
   // Keyboard
+  static const uint8_t WHITE_SEMI[7] = {0, 2, 4, 5, 7, 9, 11};
   for (uint8_t k = 0; k < 28; k++)
-    uiFillRect(ARPK_X0 + k * 10, ARPK_Y, 9, 26, UI_PIP_ON);
+  {
+    const bool on = (litKeys >> ((k / 7) * 12 + WHITE_SEMI[k % 7])) & 1;
+    uiFillRect(ARPK_X0 + k * 10, ARPK_Y, 9, 26, on ? ENC_TR_COLOUR : UI_PIP_ON);
+  }
   static const uint8_t BLACK_AFTER[5] = {0, 1, 3, 4, 5}; // white keys a black key follows
+  static const uint8_t BLACK_SEMI[5] = {1, 3, 6, 8, 10};
   for (uint8_t o = 0; o < 4; o++)
     for (uint8_t b = 0; b < 5; b++)
-      uiFillRect(ARPK_X0 + o * ARPK_OCT + BLACK_AFTER[b] * 10 + 6, ARPK_Y, 6, 15, UI_PANEL);
+    {
+      const bool on = (litKeys >> (o * 12 + BLACK_SEMI[b])) & 1;
+      uiFillRect(ARPK_X0 + o * ARPK_OCT + BLACK_AFTER[b] * 10 + 6, ARPK_Y, 6, 15, on ? ENC_TR_COLOUR : UI_PANEL);
+    }
   char buf[24];
   for (uint8_t o = 0; o < 4; o++)
   {
