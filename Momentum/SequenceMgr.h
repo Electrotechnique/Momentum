@@ -85,6 +85,10 @@ uint8_t arpCycles = 0;
 uint8_t arpCycleCount = 0;
 byte arpNotes[12] = {'\0'};
 byte arpVels[12];
+// When each note was pressed (arpPressCount at the time), kept with the note, so the list can
+// be put back in the order played when the style changes to Play Order (see arrangeArpNotes)
+uint32_t arpPressed[12];
+uint32_t arpPressCount = 0;
 uint8_t arpNotesHeld = 0;
 uint8_t arpDivision = 1;
 uint8_t arpRange = 3;
@@ -126,9 +130,11 @@ void addArpNote(uint8_t note, uint8_t velocity)
         {
             arpNotes[j] = arpNotes[j - 1];
             arpVels[j] = arpVels[j - 1];
+            arpPressed[j] = arpPressed[j - 1];
         }
         arpNotes[i] = note;
         arpVels[i] = velocity;
+        arpPressed[i] = ++arpPressCount;
         return;
     }
 }
@@ -144,10 +150,34 @@ FLASHMEM void removeArpNote(uint8_t note)
             {
                 arpNotes[j] = arpNotes[j + 1];
                 arpVels[j] = arpVels[j + 1];
+                arpPressed[j] = arpPressed[j + 1];
             }
             arpNotes[sizeof(arpNotes) - 1] = '\0';
             return;
         }
+    }
+}
+
+// Puts the notes in the order the style needs, as addArpNote keeps them: the order played for
+// Play Order, otherwise low to high. Called when the style changes, as the notes held were
+// added in the old style's order.
+FLASHMEM void arrangeArpNotes()
+{
+    for (uint8_t i = 1; i < sizeof(arpNotes) && arpNotes[i] != '\0'; i++)
+    {
+        const byte note = arpNotes[i], vel = arpVels[i];
+        const uint32_t pressed = arpPressed[i];
+        uint8_t j = i;
+        while (j > 0 && (arpStyle == PLAYORDER ? arpPressed[j - 1] > pressed : arpNotes[j - 1] > note))
+        {
+            arpNotes[j] = arpNotes[j - 1];
+            arpVels[j] = arpVels[j - 1];
+            arpPressed[j] = arpPressed[j - 1];
+            j--;
+        }
+        arpNotes[j] = note;
+        arpVels[j] = vel;
+        arpPressed[j] = pressed;
     }
 }
 

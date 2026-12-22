@@ -2019,6 +2019,7 @@ FLASHMEM void encoderCallback(unsigned enc_idx, int value, int delta)
             if (newDelta == 0 || arpStyle + newDelta < 0 || arpStyle + newDelta > 5)
                 break;
             arpStyle += newDelta;
+            arrangeArpNotes();
             resetArp();
             storeArpStyleToEEPROM(arpStyle);
             setEncValue(ArpStyle, arpStyle, ARP_STYLES[arpStyle]);
@@ -2418,6 +2419,7 @@ FLASHMEM void encoderButtonCallback(unsigned enc_idx, int buttonState)
 
         case ArpStyle:
             arpStyle = encMap[enc_idx].DefaultValue;
+            arrangeArpNotes();
             resetArp();
             storeArpStyleToEEPROM(arpStyle);
             setEncValue(ArpStyle, arpStyle, ARP_STYLES[arpStyle]);
