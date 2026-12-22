@@ -1952,4 +1952,177 @@ FLASHMEM void renderGlidePage()
   renderCorners();
 }
 
+// ---------- Ensemble page (FX 1) ----------
+// Three of the ensemble's modulated delay taps as phase-offset sines in orange shades: as many
+// cycles as the slow LFO makes in 10s at the rate (BL), as tall as the depth (TL, white
+// bracket), starting after a light blue arrow as long as the delay (TR). The dry/wet bar (BR).
+
+#define ENS_MID 116
+#define ENS_X1 300 // last column of the sines
+#define ENS_N_MAX 283
+
+struct EnsembleCache
+{
+  bool valid = false;
+  uint8_t rate = 0, depth = 0;
+  int16_t start = 0, n = 0, amp = 0;
+  int16_t y[3][ENS_N_MAX];
+} ensembleCache;
+
+// Dry/wet bar along the bottom of an FX panel: wet (0-1) in yellow from the right
+FLASHMEM void renderWetBar(float wet, const char *centre, uint16_t centreColour)
+{
+  wet = constrain(wet, 0.0f, 1.0f);
+  const int16_t w = (int16_t)lroundf(286 * wet);
+  uiFillRect(18, 172, 286 - w, 8, UI_TRACK);
+  uiFillRect(18 + 286 - w, 172, w, 8, ENC_BR_COLOUR);
+  uiText("DRY", 18, 161, Arial_8_Bold, UI_DIM);
+  char buf[12];
+  snprintf(buf, sizeof(buf), "WET %d%%", (int)lroundf(wet * 100.0f));
+  uiText(buf, 304, 161, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+  if (centre)
+    uiText(centre, 161, 161, Arial_8_Bold, centreColour, ALIGN_CENTRE);
+}
+
+FLASHMEM void renderEnsemblePage()
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  EnsembleCache &c = ensembleCache;
+  const uint8_t rate = currentPatch.EnsembleEffectAmt & 127;
+  const uint8_t depthValue = currentPatch.EnsembleEffectDepth & 127;
+  const float ms = g->getEnsembleEffectDelayMs();
+  // Delay arrow: 2-40ms on a log scale
+  const int16_t len = constrain((int16_t)lroundf(8.0f + 62.0f * logf(max(ms, 2.0f) / 2.0f) / logf(20.0f)), (int16_t)8, (int16_t)70);
+  const int16_t start = 18 + len + 12;
+  if (!c.valid || c.rate != rate || c.depth != depthValue || c.start != start)
+  {
+    // The slow LFO, as AudioEffectEnsemble::lfoRate
+    const float slowHz = AUDIO_SAMPLE_RATE_EXACT / ((300.0f / ENSEMBLE_LFO[rate] + 1.0f) * 5880.0f);
+    const float cycles = slowHz * 10.0f;
+    c.amp = (int16_t)lroundf(4.0f + 18.0f * min(ensembleDepth(depthValue), 2.0f) / 2.0f);
+    c.n = min((int16_t)(ENS_X1 - start + 1), (int16_t)ENS_N_MAX);
+    for (uint8_t k = 0; k < 3; k++)
+      for (int16_t i = 0; i < c.n; i++)
+        c.y[k][i] = ENS_MID - (int16_t)lroundf(c.amp * sinf(TWO_PI * (cycles * i / (ENS_X1 - 18) + k / 3.0f)));
+    c.rate = rate;
+    c.depth = depthValue;
+    c.start = start;
+    c.valid = true;
+  }
+
+  renderEditFrame("ENSEMBLE", 2, 1);
+  tft.drawFastHLine(18, ENS_MID, 287, UI_GRID);
+
+  // Delay (TR)
+  uiFillRect(18, 79, len, 2, ENC_TR_COLOUR);
+  tft.fillTriangle(18 + len, 76, 25 + len, 80, 18 + len, 84, ENC_TR_COLOUR);
+  uiText(String("DELAY ") + encMap[ENC_TR].ValueStr, 18, 87, Arial_8_Bold, ENC_TR_COLOUR);
+
+  // Taps (BL), the dimmer ones behind
+  uiCurve(c.start, c.y[2], c.n, 0x7A60, false); // #7A4F00
+  uiCurve(c.start, c.y[1], c.n, 0xBBA0, false); // #B87700
+  uiCurve(c.start, c.y[0], c.n, ENC_BL_COLOUR, true);
+
+  // Depth (TL)
+  tft.drawFastVLine(308, ENS_MID - c.amp, 2 * c.amp + 1, ENC_TL_COLOUR);
+  tft.drawFastHLine(304, ENS_MID - c.amp, 9, ENC_TL_COLOUR);
+  tft.drawFastHLine(304, ENS_MID + c.amp, 9, ENC_TL_COLOUR);
+  uiText(String("DEPTH ") + encMap[ENC_TL].ValueStr, 302, 71, Arial_8_Bold, ENC_TL_COLOUR, ALIGN_RIGHT);
+
+  // Rate (BL) and mix (BR)
+  String rateStr = String("RATE ") + encMap[ENC_BL].ValueStr;
+  renderWetBar(g->getEnsembleEffectMix(), rateStr.c_str(), ENC_BL_COLOUR);
+
+  renderCorners();
+}
+
+// ---------- Reverb page (FX 2) ----------
+// The tail as decaying orange bars, more of them for a bigger room (BL); a white dashed curve
+// for the treble dying away faster with more damping (TL); an inset high-pass curve for the
+// bass cut (TR). The dry/wet bar (BR): the mix goes up to 50:50.
+
+#define REV_BASE 156
+#define REV_X0 22
+#define REV_MAX_BARS 54
+
+struct ReverbCache
+{
+  bool valid = false;
+  uint8_t size = 0, damp = 0, cut = 0;
+  uint8_t n = 0;
+  float jitter[REV_MAX_BARS]; // fixed, so the bars don't flicker
+  int16_t bar[REV_MAX_BARS], env[REV_MAX_BARS], hp[57];
+} reverbCache;
+
+FLASHMEM void renderReverbPage()
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  ReverbCache &c = reverbCache;
+  const uint8_t size = currentPatch.ReverbEffectTime & 127;
+  const uint8_t damp = currentPatch.ReverbEffectDamping & 127;
+  const uint8_t cut = currentPatch.ReverbEffectBassCut & 127;
+  if (!c.valid || c.size != size || c.damp != damp || c.cut != cut)
+  {
+    if (!c.valid)
+    {
+      uint32_t seed = 7;
+      for (uint8_t i = 0; i < REV_MAX_BARS; i++)
+      {
+        seed = seed * 1664525u + 1013904223u;
+        c.jitter[i] = 0.6f + 0.4f * (seed >> 8) / 16777216.0f;
+      }
+    }
+    c.n = (uint8_t)min(6 + (int)lroundf(48.0f * constrain(LINEAR[size], 0.0f, 1.0f)), REV_MAX_BARS);
+    const float k = 3.2f + 6.0f * damp / 128.0f; // treble decay
+    for (uint8_t i = 0; i < c.n; i++)
+    {
+      c.bar[i] = (int16_t)lroundf(70.0f * expf(-3.2f * i / c.n) * c.jitter[i]);
+      c.env[i] = REV_BASE - (int16_t)lroundf(70.0f * expf(-k * i / c.n));
+    }
+    const float tau = 2.0f + 20.0f * cut / 128.0f; // a slower rise for more bass cut
+    for (uint8_t i = 0; i < 57; i++)
+      c.hp[i] = 110 - (int16_t)lroundf(22.0f * (1.0f - expf(-i / tau)));
+    c.size = size;
+    c.damp = damp;
+    c.cut = cut;
+    c.valid = true;
+  }
+
+  renderEditFrame("REVERB", 2, 2);
+
+  // Tail (BL)
+  for (uint8_t i = 0; i < c.n; i++)
+    if (c.bar[i] > 0)
+      uiFillRect(REV_X0 + i * 5, REV_BASE - c.bar[i], 3, c.bar[i], ENC_BL_COLOUR);
+  tft.drawFastHLine(18, REV_BASE, 287, 0x3A09); // #3A424C
+
+  // Treble damping (TL): dashes, 3 of every 5 pixels
+  for (uint8_t i = 0; i + 1 < c.n; i++)
+  {
+    const int16_t x = REV_X0 + i * 5;
+    const int16_t y1 = c.env[i] + (c.env[i + 1] - c.env[i]) * 3 / 5;
+    tft.drawLine(x, c.env[i], x + 3, y1, ENC_TL_COLOUR);
+  }
+
+  // Captions: room (BL) and damping (TL), the damping at the end of the tail
+  const String room = String("ROOM ") + encMap[ENC_BL].ValueStr;
+  const int16_t roomW = uiText(room, REV_X0, 71, Arial_8_Bold, ENC_BL_COLOUR);
+  const String dampStr = String("HF DAMP ") + encMap[ENC_TL].ValueStr;
+  tft.setFont(Arial_8_Bold);
+  const int16_t dampW = tft.strPixelLen(dampStr.c_str());
+  const int16_t dampRight = min(max((int16_t)(REV_X0 + c.n * 5 - 2), (int16_t)(REV_X0 + roomW + 10 + dampW)), (int16_t)232);
+  uiText(dampStr, dampRight, 71, Arial_8_Bold, ENC_TL_COLOUR, ALIGN_RIGHT);
+
+  // Bass cut (TR)
+  tft.fillRoundRect(240, 80, 64, 36, 3, 0x0883); // #0E131A
+  tft.drawRoundRect(240, 80, 64, 36, 3, ENC_TR_TINT);
+  uiCurve(244, c.hp, 57, ENC_TR_COLOUR, true);
+  uiText(String("BASS CUT ") + encMap[ENC_TR].ValueStr, 272, 120, Arial_8_Bold, ENC_TR_COLOUR, ALIGN_CENTRE);
+
+  // Mix (BR)
+  renderWetBar(g->getReverbEffectMix() / 2.0f, nullptr, 0);
+
+  renderCorners();
+}
+
 #endif

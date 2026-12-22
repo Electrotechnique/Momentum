@@ -1132,8 +1132,10 @@ FLASHMEM void renderAmpPage(size_t no)
 
 FLASHMEM void renderFXPage(size_t no)
 {
-  renderEditFrame(no == 1 ? "ENSEMBLE" : "REVERB", 2, no);
-  renderCorners();
+  if (no == 1)
+    renderEnsemblePage();
+  else
+    renderReverbPage();
 }
 
 FLASHMEM void renderSeqRecIndicator()
