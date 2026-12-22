@@ -1635,7 +1635,7 @@ struct DevTiming
     sum += us;
     count++;
   }
-} devRender, devScope;
+} devRender, devScope, devFlush;
 void devRecordRender(uint32_t us) { devRender.add(us); }
 void devRecordScope(uint32_t us) { devScope.add(us); }
 bool devExclusive = false; // 'X': stop the thread scheduler while a frame is drawn, to time the drawing alone
@@ -1684,7 +1684,14 @@ void updateScreenDMA(bool showScope = false)
     devRecordScope(micros() - scopeStart);
 #endif
   }
+#ifdef MOMENTUM_DEV_SERIAL
+  const uint32_t flushStart = micros();
+  const bool started = tft.updateScreenAsync(false); // Cleans the frame buffer from the cache, starts the DMA
+  devFlush.add(micros() - flushStart);
+  if (started)
+#else
   if (tft.updateScreenAsync(false))
+#endif
   {
     // A full frame takes ~18ms. Report a stalled transfer, to tell it apart from other
     // causes should the display freeze (the driver's T4 DMA has a single completion
@@ -1923,8 +1930,10 @@ uint32_t displayStackUsed()
 void setupDisplay()
 {
   tft.begin(SPI_SPEED, SPICLOCK_READ);
+  uiSetupFrameBuffer(); // Uncached frame buffer
   tft.useFrameBuffer(true);
   tft.setRotation(1);
+  uiSetupFrameClear(); // Template and DMA channel for clearing the redesigned pages
   // tft.invertDisplay(true);
   tft.setTextWrap(false);
   renderBootUpPage();

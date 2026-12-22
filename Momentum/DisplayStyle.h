@@ -60,19 +60,131 @@ enum TextAlign : uint8_t
 };
 
 // ---------- Text ----------
+// The library draws a glyph as one clipped fillRect per run of pixels. These write the same
+// pixels straight into the frame buffer, which takes a fraction of the time.
 
-// Draws text with its cap top at y. x is the left edge, centre or right edge.
+// Bits index .. index + n - 1 of p, the first bit the most significant (n <= 32)
+static inline uint32_t uiFetchBits(const uint8_t *p, uint32_t index, uint32_t n)
+{
+  const uint8_t *b = p + (index >> 3);
+  const uint64_t w = ((uint64_t)b[0] << 32) | ((uint32_t)b[1] << 24) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 8) | b[4];
+  return (uint32_t)(w >> (40 - (index & 7) - n)) & (uint32_t)((1ULL << n) - 1);
+}
+
+static inline int32_t uiFetchSigned(const uint8_t *p, uint32_t index, uint32_t n)
+{
+  const uint32_t v = uiFetchBits(p, index, n);
+  return (v & (1u << (n - 1))) ? (int32_t)v - (1 << n) : (int32_t)v;
+}
+
+// A glyph's data, or nullptr when the font has no such character
+static inline const uint8_t *uiGlyph(const ILI9341_t3_font_t &f, uint8_t c)
+{
+  uint32_t i;
+  if (c >= f.index1_first && c <= f.index1_last)
+    i = c - f.index1_first;
+  else if (c >= f.index2_first && c <= f.index2_last)
+    i = c - f.index2_first + f.index1_last - f.index1_first + 1;
+  else
+    return nullptr;
+  const uint8_t *d = f.data + uiFetchBits(f.index, i * f.bits_index, f.bits_index);
+  return uiFetchBits(d, 0, 3) == 0 ? d : nullptr;
+}
+
+// Width of text, as tft.strPixelLen (the sum of the glyph advances)
+FLASHMEM int16_t uiTextWidth(const char *s, const ILI9341_t3_font_t &f)
+{
+  const uint32_t deltaAt = 3 + f.bits_width + f.bits_height + f.bits_xoffset + f.bits_yoffset;
+  int16_t w = 0;
+  for (; *s; s++)
+  {
+    const uint8_t *g = uiGlyph(f, *s);
+    if (g)
+      w += uiFetchBits(g, deltaAt, f.bits_delta);
+  }
+  return w;
+}
+
+// Draws text from x (left edge) with its cap top at y: the pixels tft.print draws in a
+// transparent colour. Returns the x after the text.
+FLASHMEM int16_t uiDrawText(const char *s, int16_t x, int16_t y, const ILI9341_t3_font_t &f, uint16_t colour)
+{
+  uint16_t *fb = tft.getFrameBuffer();
+  int32_t cx = x;
+  for (; *s; s++)
+  {
+    const uint8_t *g = uiGlyph(f, *s);
+    if (!g)
+      continue;
+    uint32_t bit = 3;
+    const uint32_t width = uiFetchBits(g, bit, f.bits_width);
+    bit += f.bits_width;
+    const uint32_t height = uiFetchBits(g, bit, f.bits_height);
+    bit += f.bits_height;
+    const int32_t xoffset = uiFetchSigned(g, bit, f.bits_xoffset);
+    bit += f.bits_xoffset;
+    const int32_t yoffset = uiFetchSigned(g, bit, f.bits_yoffset);
+    bit += f.bits_yoffset;
+    const uint32_t delta = uiFetchBits(g, bit, f.bits_delta);
+    bit += f.bits_delta;
+    // Horizontal placement as the library's
+    if (cx < 0)
+      cx = 0;
+    int32_t ox = cx + xoffset;
+    if (ox < 0)
+    {
+      cx -= xoffset;
+      ox = 0;
+    }
+    if (ox + (int32_t)width > 320)
+      continue; // As the library with text wrap off (setupDisplay): skipped, the cursor stays
+    // Each line: an optional repeat count, then its pixels
+    int32_t row = y + f.cap_height - (int32_t)height - yoffset;
+    for (int32_t lines = height; lines > 0;)
+    {
+      uint32_t n = 1;
+      if (uiFetchBits(g, bit++, 1))
+      {
+        n = uiFetchBits(g, bit, 3) + 2;
+        bit += 3;
+      }
+      for (uint32_t px = 0; px < width;)
+      {
+        const uint32_t xs = min(width - px, (uint32_t)32);
+        const uint32_t bits = uiFetchBits(g, bit, xs);
+        bit += xs;
+        if (bits)
+          for (uint32_t r = 0; r < n; r++)
+          {
+            const int32_t yy = row + r;
+            if (yy < 0 || yy >= 240)
+              continue;
+            uint16_t *p = fb + yy * 320 + ox + px;
+            for (uint32_t k = 0; k < xs; k++)
+              if (bits & (1u << (xs - 1 - k)))
+                p[k] = colour;
+          }
+        px += xs;
+      }
+      row += n;
+      lines -= n;
+    }
+    cx += delta;
+  }
+  return cx;
+}
+
+// Draws text with its cap top at y. x is the left edge, centre or right edge. Returns its width.
 FLASHMEM int16_t uiText(const char *s, int16_t x, int16_t y, const ILI9341_t3_font_t &font, uint16_t colour, TextAlign align = ALIGN_LEFT)
 {
-  tft.setFont(font);
+  tft.setFont(font); // Callers measure with tft.strPixelLen after this
   tft.setTextColor(colour);
-  int16_t w = tft.strPixelLen(s);
+  const int16_t w = uiTextWidth(s, font);
   if (align == ALIGN_CENTRE)
     x -= w / 2;
   else if (align == ALIGN_RIGHT)
     x -= w;
-  tft.setCursor(x, y);
-  tft.print(s);
+  uiDrawText(s, x, y, font, colour);
   return w;
 }
 
@@ -82,33 +194,29 @@ FLASHMEM int16_t uiText(const String &s, int16_t x, int16_t y, const ILI9341_t3_
 }
 
 // Width of text drawn a character at a time with extra spacing
-FLASHMEM int16_t uiSpacedWidth(const char *s, int8_t spacing)
+FLASHMEM int16_t uiSpacedWidth(const char *s, const ILI9341_t3_font_t &font, int8_t spacing)
 {
   size_t n = strlen(s);
-  return tft.strPixelLen(s) + (n > 1 ? spacing * (int16_t)(n - 1) : 0);
+  return uiTextWidth(s, font) + (n > 1 ? spacing * (int16_t)(n - 1) : 0);
 }
 
-// Letter-spaced text, left aligned, cap top at y. Set the font first.
-FLASHMEM void uiSpacedText(const char *s, int16_t x, int16_t y, uint16_t colour, int8_t spacing)
+// Letter-spaced text, left aligned, cap top at y
+FLASHMEM void uiSpacedText(const char *s, int16_t x, int16_t y, const ILI9341_t3_font_t &font, uint16_t colour, int8_t spacing)
 {
-  tft.setTextColor(colour);
-  tft.setCursor(x, y);
+  char one[2] = {0, 0};
   for (; *s; s++)
   {
-    tft.drawFontChar(*s);
-    tft.setCursor(tft.getCursorX() + spacing, y);
+    one[0] = *s;
+    x = uiDrawText(one, x, y, font, colour) + spacing;
   }
 }
 
 // Status chip: bold text on a filled rounded rect, 11px high. Returns its width.
 FLASHMEM int16_t uiChip(int16_t x, int16_t y, const char *s, uint16_t fg, uint16_t bg)
 {
-  tft.setFont(Arial_8_Bold);
-  int16_t w = tft.strPixelLen(s) + 6;
+  int16_t w = uiTextWidth(s, Arial_8_Bold) + 6;
   tft.fillRoundRect(x, y, w, 11, 2, bg);
-  tft.setTextColor(fg);
-  tft.setCursor(x + 3, y + 2);
-  tft.print(s);
+  uiDrawText(s, x + 3, y + 2, Arial_8_Bold, fg);
   return w;
 }
 
@@ -127,6 +235,34 @@ FLASHMEM void uiThickLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16
 // Joins the points (x0 + i, ys[i]) for i = 0..n-1, one point per column: each column is a
 // vertical span from the previous point to this one. Thick: 2px, the span is a pixel taller
 // where the curve is shallow and a pixel wider where it is steep.
+// Fills pixels a .. b - 1 of the frame buffer (its rows are 8 byte aligned)
+static inline void uiFill16(uint16_t *p, int32_t a, int32_t b, uint16_t colour)
+{
+  if (a >= b)
+    return;
+  // Up to an 8 byte boundary a pixel at a time, then 4 pixels a store
+  while ((a & 3) && a < b)
+    p[a++] = colour;
+  const uint64_t c4 = colour * 0x0001000100010001ULL;
+  uint64_t *q = (uint64_t *)(p + a);
+  for (int32_t n = (b - a) >> 2; n > 0; n--)
+    *q++ = c4;
+  for (a += (b - a) & ~3; a < b; a++)
+    p[a] = colour;
+}
+
+// Pixels y0..y1 of column x, written straight into the frame buffer (clipped to the screen)
+static inline void uiVSpan(int16_t x, int16_t y0, int16_t y1, uint16_t colour)
+{
+  if (x < 0 || x >= 320)
+    return;
+  y0 = max(y0, (int16_t)0);
+  y1 = min(y1, (int16_t)239);
+  uint16_t *p = tft.getFrameBuffer() + y0 * 320 + x;
+  for (int16_t y = y0; y <= y1; y++, p += 320)
+    *p = colour;
+}
+
 FLASHMEM void uiCurve(int16_t x0, const int16_t *ys, uint16_t n, uint16_t colour, bool thick)
 {
   for (uint16_t i = 0; i < n; i++)
@@ -138,25 +274,71 @@ FLASHMEM void uiCurve(int16_t x0, const int16_t *ys, uint16_t n, uint16_t colour
       hi = max(hi, ys[i - 1]);
     }
     if (!thick)
-      tft.drawFastVLine(x0 + i, lo, hi - lo + 1, colour);
+      uiVSpan(x0 + i, lo, hi, colour);
     else if (hi - lo <= 1)
-      tft.drawFastVLine(x0 + i, lo, hi - lo + 2, colour);
+      uiVSpan(x0 + i, lo, hi + 1, colour);
     else
-      tft.fillRect(x0 + i, lo, 2, hi - lo + 1, colour);
+    {
+      uiVSpan(x0 + i, lo, hi, colour);
+      uiVSpan(x0 + i + 1, lo, hi, colour);
+    }
+  }
+}
+
+// Fills columns x0 + i from row ys[i] to row edge, written a row at a time: in RAM2 a run
+// along a row costs a fraction of the same pixels down a column. up: the columns with
+// ys[i] < edge (<= when inclusive) fill down to edge; otherwise those with ys[i] > edge
+// (>=) fill up to edge.
+FLASHMEM void uiFillToEdge(int16_t x0, const int16_t *ys, uint16_t n, int16_t edge, bool up, bool inclusive, uint16_t colour)
+{
+  static int16_t head[240], next[320]; // the columns that join the fill at each row
+  if (n == 0 || n > 320 || x0 < 0 || x0 + n > 320)
+    return;
+  for (int16_t y = 0; y < 240; y++)
+    head[y] = -1;
+  int16_t first = up ? 240 : -1; // the row the fill starts at
+  for (uint16_t i = 0; i < n; i++)
+  {
+    const int16_t y = ys[i];
+    if (up ? !(y < edge || (inclusive && y == edge)) : !(y > edge || (inclusive && y == edge)))
+      continue;
+    const int16_t row = constrain(y, (int16_t)0, (int16_t)239);
+    next[i] = head[row];
+    head[row] = i;
+    first = up ? min(first, row) : max(first, row);
+  }
+  if (up ? first == 240 : first == -1)
+    return;
+  const int16_t last = constrain(edge, (int16_t)0, (int16_t)239);
+  uint32_t bits[10] = {0};
+  uint16_t *fb = tft.getFrameBuffer();
+  for (int16_t y = first;; y += up ? 1 : -1)
+  {
+    for (int16_t i = head[y]; i >= 0; i = next[i])
+      bits[i >> 5] |= 1u << (i & 31);
+    uint16_t *row = fb + y * 320 + x0;
+    for (uint16_t w = 0; w < 10; w++)
+    {
+      uint32_t b = bits[w];
+      while (b)
+      {
+        const uint32_t s = __builtin_ctz(b);
+        const uint32_t r = ~(b >> s);
+        const uint32_t len = r == 0 ? 32 - s : __builtin_ctz(r);
+        uiFill16(row, w * 32 + s, w * 32 + s + len, colour);
+        b &= ~((len >= 32 ? 0xFFFFFFFFu : ((1u << len) - 1)) << s);
+      }
+    }
+    if (y == last)
+      break;
   }
 }
 
 // Fills each column between the curve and the base line
 FLASHMEM void uiAreaFill(int16_t x0, const int16_t *ys, uint16_t n, int16_t base, uint16_t colour)
 {
-  for (uint16_t i = 0; i < n; i++)
-  {
-    int16_t y = ys[i];
-    if (y < base)
-      tft.drawFastVLine(x0 + i, y, base - y + 1, colour);
-    else if (y > base)
-      tft.drawFastVLine(x0 + i, base, y - base + 1, colour);
-  }
+  uiFillToEdge(x0, ys, n, base, true, false, colour);
+  uiFillToEdge(x0, ys, n, base, false, false, colour);
 }
 
 // ---------- Corners ----------
@@ -383,11 +565,10 @@ FLASHMEM void renderHeader(const char *title, uint8_t pages, uint8_t current, bo
 {
   const int8_t spacing = 1;
   renderStatusChips(4, 50, perf);
-  tft.setFont(Arial_8_Bold);
-  const int16_t titleW = uiSpacedWidth(title, spacing);
+  const int16_t titleW = uiSpacedWidth(title, Arial_8_Bold, spacing);
   const int16_t pipsW = pages > 1 ? 7 + pages * 10 - 3 : 0;
   const int16_t x = 160 - (titleW + pipsW) / 2;
-  uiSpacedText(title, x, 51, UI_TITLE, spacing);
+  uiSpacedText(title, x, 51, Arial_8_Bold, UI_TITLE, spacing);
   if (pages > 1)
   {
     const int16_t px = x + titleW + 7;
@@ -399,27 +580,159 @@ FLASHMEM void renderHeader(const char *title, uint8_t pages, uint8_t current, bo
 
 // ---------- Panel ----------
 
-FLASHMEM void renderPanel()
+// A filled rectangle written straight into the frame buffer (clipped to the screen)
+static inline void uiFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t colour)
 {
-  tft.fillRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_PANEL);
-  tft.drawRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_EDGE);
+  const int16_t x1 = min((int16_t)(x + w), (int16_t)320), y1 = min((int16_t)(y + h), (int16_t)240);
+  x = max(x, (int16_t)0);
+  y = max(y, (int16_t)0);
+  uint16_t *fb = tft.getFrameBuffer();
+  for (; y < y1; y++)
+    uiFill16(fb + y * 320, x, x1, colour);
 }
 
-// Clears the screen and draws the header band and an empty panel. Every pixel is written
-// once: the background around the panel, then the panel.
+// Each panel row's first and last pixel: the rounded corners as fillRoundRect draws them
+struct PanelRows
+{
+  bool valid = false;
+  int16_t first[PANEL_H], last[PANEL_H];
+} panelRows;
+
+// Clears the screen to the background with the panel's fill, in one pass a row at a time
+FLASHMEM void uiClearFrameCpu()
+{
+  uint16_t *fb = tft.getFrameBuffer();
+  if (!panelRows.valid)
+  {
+    // Once: draw the panel with the library and read its corners back
+    tft.fillRect(0, PANEL_Y, 320, PANEL_H, UI_BG);
+    tft.fillRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_PANEL);
+    for (int16_t r = 0; r < PANEL_H; r++)
+    {
+      const uint16_t *row = fb + (PANEL_Y + r) * 320;
+      int16_t a = 0, b = 319;
+      while (a < 320 && row[a] != UI_PANEL)
+        a++;
+      while (b >= 0 && row[b] != UI_PANEL)
+        b--;
+      panelRows.first[r] = a;
+      panelRows.last[r] = b;
+    }
+    panelRows.valid = true;
+  }
+  uiFill16(fb, 0, 320 * PANEL_Y, UI_BG);
+  for (int16_t r = 0; r < PANEL_H; r++)
+  {
+    uint16_t *row = fb + (PANEL_Y + r) * 320;
+    uiFill16(row, 0, panelRows.first[r], UI_BG);
+    uiFill16(row, panelRows.first[r], panelRows.last[r] + 1, UI_PANEL);
+    uiFill16(row, panelRows.last[r] + 1, 320, UI_BG);
+  }
+  uiFill16(fb + (PANEL_Y + PANEL_H) * 320, 0, 320 * (240 - PANEL_Y - PANEL_H), UI_BG);
+}
+
+// Clearing by DMA: writing the whole frame takes ~270us of CPU, bound by RAM2's bus. A DMA
+// channel copies a template of the empty frame (background, panel, edge) instead, while the
+// display thread yields to the main loop. It moves 128 bytes a request, so the audio and SPI
+// DMA channels are served in between.
+//
+// The frame buffer is five 32KB blocks of RAM2 (153.6KB used) that the MPU marks as not
+// cached, so the copy needs no cache maintenance (~120us a frame for the 4800 lines), and
+// cleaning it for the SPI DMA costs less.
+#define UI_FRAME_BYTES (320 * 240 * 2)
+#define UI_FRAME_BUFFER_BYTES (5 * 32768)
+#define UI_CLEAR_CHUNK 128
+DMAMEM static uint16_t uiFrameBuffer[UI_FRAME_BUFFER_BYTES / 2] __attribute__((aligned(32768)));
+DMAMEM static uint16_t uiFrameTemplate[320 * 240] __attribute__((aligned(32)));
+DMAChannel uiClearDma(false);
+bool uiClearDmaReady = false;
+
+// Once, before tft.useFrameBuffer(true): gives the display the uncached frame buffer
+FLASHMEM void uiSetupFrameBuffer()
+{
+  const uint32_t start = (uint32_t)uiFrameBuffer;
+  arm_dcache_flush_delete(uiFrameBuffer, UI_FRAME_BUFFER_BYTES); // No cached line may outlive the change
+  __disable_irq();
+  // RAM2 is two 256KB windows: MPU regions 14 and 15 (the core uses 0-10), each enabling only
+  // its 32KB subregions that hold the frame buffer
+  for (uint32_t w = 0; w < 2; w++)
+  {
+    const uint32_t base = 0x20200000 + w * 0x40000;
+    uint32_t disabled = 0xFF;
+    for (uint32_t k = 0; k < 8; k++)
+    {
+      const uint32_t block = base + k * 0x8000;
+      if (block >= start && block < start + UI_FRAME_BUFFER_BYTES)
+        disabled &= ~(1u << k);
+    }
+    SCB_MPU_RBAR = base | SCB_MPU_RBAR_VALID | SCB_MPU_RBAR_REGION(14 + w);
+    // Normal memory, not cached, 256KB
+    SCB_MPU_RASR = disabled == 0xFF ? 0 : SCB_MPU_RASR_TEX(1) | SCB_MPU_RASR_AP(3) | SCB_MPU_RASR_XN | SCB_MPU_RASR_SRD(disabled) | SCB_MPU_RASR_SIZE(17) | SCB_MPU_RASR_ENABLE;
+  }
+  asm volatile("dsb");
+  asm volatile("isb");
+  __enable_irq();
+  memset(uiFrameBuffer, 0, sizeof(uiFrameBuffer));
+  tft.setFrameBuffer(uiFrameBuffer);
+}
+
+// Once, after tft.setRotation(1): draws the template and sets up the channel
+FLASHMEM void uiSetupFrameClear()
+{
+  uint16_t *fb = tft.getFrameBuffer();
+  if (fb != uiFrameBuffer || tft.width() != 320)
+    return; // Clear with the CPU
+  tft.setFrameBuffer(uiFrameTemplate);
+  uiClearFrameCpu();
+  tft.drawRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_EDGE);
+  tft.setFrameBuffer(fb);
+  arm_dcache_flush(uiFrameTemplate, UI_FRAME_BYTES); // The DMA reads RAM, not the cache
+  uiClearDma.begin(true);
+  uiClearDma.TCD->SOFF = 32;
+  uiClearDma.TCD->DOFF = 32;
+  uiClearDma.TCD->ATTR = DMA_TCD_ATTR_SSIZE(5) | DMA_TCD_ATTR_DSIZE(5); // 32 byte bursts
+  uiClearDma.TCD->NBYTES_MLNO = UI_CLEAR_CHUNK;
+  uiClearDma.TCD->SLAST = 0;
+  uiClearDma.TCD->DLASTSGA = 0;
+  uiClearDma.disableOnCompletion();
+  uiClearDma.triggerContinuously();
+  uiClearDmaReady = true;
+}
+
+// Copies the template into the frame buffer. False if it couldn't (then clear with the CPU).
+FLASHMEM bool uiClearFrameDma()
+{
+  if (!uiClearDmaReady)
+    return false;
+  uiClearDma.TCD->SADDR = uiFrameTemplate;
+  uiClearDma.TCD->DADDR = uiFrameBuffer;
+  uiClearDma.TCD->CITER_ELINKNO = UI_FRAME_BYTES / UI_CLEAR_CHUNK;
+  uiClearDma.TCD->BITER_ELINKNO = UI_FRAME_BYTES / UI_CLEAR_CHUNK;
+  uiClearDma.clearComplete();
+  uiClearDma.enable();
+  elapsedMicros waited;
+  while (!uiClearDma.complete())
+  {
+    if (waited > 3000)
+    {
+      uiClearDma.disable();
+      return false;
+    }
+    threads.yield();
+  }
+  uiClearDma.clearComplete();
+  return true;
+}
+
+// Clears the screen and draws the header band and an empty panel
 FLASHMEM void renderEditFrame(const char *title, uint8_t pages, uint8_t current, bool perf = false)
 {
-  const int16_t r = 5; // panel corner radius: fillRoundRect leaves the box's corners as they were
-  tft.fillRect(0, 0, 320, PANEL_Y, UI_BG);
-  tft.fillRect(0, PANEL_Y + PANEL_H, 320, 240 - PANEL_Y - PANEL_H, UI_BG);
-  tft.fillRect(0, PANEL_Y, PANEL_X, PANEL_H, UI_BG);
-  tft.fillRect(PANEL_X + PANEL_W, PANEL_Y, 320 - PANEL_X - PANEL_W, PANEL_H, UI_BG);
-  tft.fillRect(PANEL_X, PANEL_Y, r, r, UI_BG);
-  tft.fillRect(PANEL_X + PANEL_W - r, PANEL_Y, r, r, UI_BG);
-  tft.fillRect(PANEL_X, PANEL_Y + PANEL_H - r, r, r, UI_BG);
-  tft.fillRect(PANEL_X + PANEL_W - r, PANEL_Y + PANEL_H - r, r, r, UI_BG);
+  const bool copied = uiClearFrameDma();
+  if (!copied)
+    uiClearFrameCpu();
   renderHeader(title, pages, current, perf);
-  renderPanel();
+  if (!copied)
+    tft.drawRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_EDGE);
 }
 
 // ---------- Oscillator 1 / 2 page ----------
@@ -692,7 +1005,7 @@ FLASHMEM void renderFilterResponsePage()
   for (uint8_t i = 0; i < 3; i++)
   {
     const int16_t x = filterX(GRID_F[i]);
-    tft.drawFastVLine(x, FILT_TOP, FILT_BASE - FILT_TOP + 1, UI_GRID);
+    uiVSpan(x, FILT_TOP, FILT_BASE, UI_GRID);
     uiText(GRID_STR[i], x, 174, Arial_8_Bold, UI_DIM, ALIGN_CENTRE);
   }
 
@@ -852,11 +1165,15 @@ FLASHMEM void renderEnvPage(bool amp)
   { return x <= c.xA1 ? 0 : x <= c.xD1 ? 1 : x <= ENV_XS1 ? 2 : x <= c.xR1 ? 3 : 4; }; // 4: the release tail
 
   // Fills, the base line, then the strokes (one span per column, 2px; the tail 1px)
-  for (int16_t x = ENV_X0; x <= c.xR1; x++)
   {
-    const int16_t y = c.y[x - ENV_X0];
-    if (y < ENV_BASE)
-      tft.drawFastVLine(x, y, ENV_BASE - y, TINT[segment(x)]);
+    const int16_t ends[4] = {c.xA1, c.xD1, ENV_XS1, c.xR1}; // each segment's last column
+    int16_t x = ENV_X0;
+    for (uint8_t seg = 0; seg < 4; seg++)
+    {
+      if (ends[seg] >= x)
+        uiFillToEdge(x, c.y + (x - ENV_X0), ends[seg] - x + 1, ENV_BASE - 1, true, true, TINT[seg]);
+      x = max(x, (int16_t)(ends[seg] + 1));
+    }
   }
   tft.drawFastHLine(PANEL_X + 10, ENV_BASE, PANEL_W - 20, 0x3A09); // #3A424C
   int16_t prev = ENV_BASE;
@@ -872,11 +1189,14 @@ FLASHMEM void renderEnvPage(bool amp)
       seg = 3;
     const uint16_t colour = COLOUR[min(seg, (uint8_t)3)];
     if (seg == 4)
-      tft.drawFastVLine(x, lo, hi - lo + 1, colour);
+      uiVSpan(x, lo, hi, colour);
     else if (hi - lo <= 1)
-      tft.drawFastVLine(x, lo, hi - lo + 2, colour);
+      uiVSpan(x, lo, hi + 1, colour);
     else
-      tft.fillRect(x, lo, 2, hi - lo + 1, colour);
+    {
+      uiVSpan(x, lo, hi, colour);
+      uiVSpan(x + 1, lo, hi, colour);
+    }
     prev = y;
   }
 
@@ -933,7 +1253,7 @@ FLASHMEM void renderPwmPage(uint8_t osc)
       const int16_t bx1 = min((int16_t)(cx0 + PWM_CYCLE - 3), (int16_t)(edge + reach));
       if (bx1 <= bx0)
         continue;
-      tft.fillRect(bx0, PWM_TOP, bx1 - bx0 + 1, PWM_BASE - PWM_TOP + 1, ENC_BR_TINT);
+      uiFillRect(bx0, PWM_TOP, bx1 - bx0 + 1, PWM_BASE - PWM_TOP + 1, ENC_BR_TINT);
       for (int16_t y = PWM_TOP; y <= PWM_BASE; y += 4)
       {
         tft.drawFastVLine(bx0, y, 2, UI_DEPTH_EDGE);

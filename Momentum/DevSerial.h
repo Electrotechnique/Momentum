@@ -80,6 +80,7 @@ FLASHMEM void serviceDevSerial()
       LockGuard lock(displayLock);
       devPrintTiming("render", devRender);
       devPrintTiming("scope", devScope);
+      devPrintTiming("flush", devFlush);
     }
     Serial.printf("audio CPU %.1f%% max %.1f%%\n", AudioProcessorUsage(), AudioProcessorUsageMax());
     AudioProcessorUsageMaxReset();
