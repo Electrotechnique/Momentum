@@ -1239,16 +1239,10 @@ FLASHMEM void renderMIDIPage()
 
 FLASHMEM void renderArpPage(uint8_t no)
 {
-  tft.fillScreen(ILI9341_BLACK);
-  renderPatchNameAndBank();
-  renderMidiClk();
-  renderArpIndicator();
-  renderKeyboardIndicator();
-  renderPeak();
-  renderCorners();
-  renderMIDI();
-  renderVoiceGrid();
-  renderPageIndicator(2, no);
+  if (no == 1)
+    renderArpPage1();
+  else
+    renderArpPage2();
 }
 
 FLASHMEM void renderMainPage()

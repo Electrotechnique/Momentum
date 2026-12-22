@@ -2371,4 +2371,180 @@ FLASHMEM void renderFilterModPage3()
   renderCorners();
 }
 
+// ---------- Arpeggiator pages ----------
+// Page 1: the order the style plays an example chord in (C E G C, base octave), 16 steps in
+// light blue, worked out with the arpeggiator's own rules (Up & Down repeats the top and
+// bottom notes, Bounce doesn't). The white step moves at the tempo and division. Steps after
+// the last cycle are dim. Orange ticks mark the beats for the division.
+// Page 2: a four octave keyboard with the octaves the arpeggio covers as a white bar (range,
+// TL) from the basis octave (light blue pointer, TR), relative to the octave played.
+
+#define ARP_GX0 34 // grid x 34..302, a step every 16.75 px
+#define ARP_GX1 302
+
+FLASHMEM int16_t arpStepX(uint8_t s) { return ARP_GX0 + s * 67 / 4; }
+
+// Steps the style plays in one cycle, as noteOnRoutine counts them (4 notes, base octave)
+FLASHMEM uint8_t arpCycleSteps(uint8_t style)
+{
+  switch (style)
+  {
+  case BOUNCE:
+    return 7;
+  case UPDOWN:
+    return 8;
+  default:
+    return 4;
+  }
+}
+
+// Caption for the cycles setting
+FLASHMEM const char *arpCyclesCaption(uint8_t cycles)
+{
+  static const char *const STR[5] = {"REPEAT", "1 CYCLE", "2 CYCLES", "3 CYCLES", "HOLD"};
+  return STR[min(cycles, (uint8_t)4)];
+}
+
+FLASHMEM void renderArpPage1()
+{
+  // Row (0 = C3 .. 3 = C4) of each step
+  static const uint8_t BOUNCE_ROWS[6] = {0, 1, 2, 3, 2, 1};
+  static const uint8_t UPDOWN_ROWS[8] = {0, 1, 2, 3, 3, 2, 1, 0};
+  static const uint8_t ORDER_ROWS[4] = {1, 0, 2, 3}; // played E, C, G, C
+  static const uint8_t RANDOM_ROWS[16] = {2, 0, 3, 1, 1, 3, 0, 2, 3, 2, 0, 0, 1, 3, 2, 1};
+  static const char *const ROW_STR[4] = {"C3", "E3", "G3", "C4"};
+  const uint8_t style = min(arpStyle, (uint8_t)5);
+  const uint8_t division = min(arpDivision, (uint8_t)9);
+  const uint8_t ppq = ARP_DIVISION_24PPQ[division];
+
+  renderEditFrame("ARPEGGIATOR", 2, 1);
+
+  // Note rows and beat lines
+  for (uint8_t r = 0; r < 4; r++)
+  {
+    const int16_t cy = 144 - r * 18;
+    uiFillRect(ARP_GX0, cy - 8, ARP_GX1 - ARP_GX0, 16, 0x0883);
+    uiText(ROW_STR[r], 14, cy - 4, Arial_8_Bold, UI_DIM);
+  }
+  for (uint8_t st = 0; st <= 16; st++)
+  {
+    const bool beat = (st * ppq) % 24 == 0;
+    const int16_t x = st == 16 ? ARP_GX1 : arpStepX(st);
+    if (beat && st < 16)
+      tft.drawFastVLine(x, 76, 77, 0x1904);
+    tft.drawFastVLine(x, 162, beat ? 8 : 4, 0xB3A0);
+  }
+  tft.drawFastHLine(ARP_GX0, 162, ARP_GX1 - ARP_GX0 + 1, 0xB3A0);
+
+  // Steps: the played ones light blue, the current one white, past the last cycle dim
+  const uint8_t played = (arpCycles == ARP_INF || arpCycles == ARP_HOLD) ? 16 : min(16, arpCycleSteps(style) * arpCycles);
+  const float stepMs = 60000.0f / max(currentSequence.bpm, 1.0f) * ppq / 24.0f;
+  const uint8_t current = (uint8_t)((uint32_t)(millis() / max(stepMs, 1.0f)) % played);
+  for (uint8_t st = 0; st < 16; st++)
+  {
+    uint8_t row;
+    switch (style)
+    {
+    case DOWN:
+      row = 3 - st % 4;
+      break;
+    case BOUNCE:
+      row = BOUNCE_ROWS[st % 6];
+      break;
+    case UPDOWN:
+      row = UPDOWN_ROWS[st % 8];
+      break;
+    case RANDOMPLAY:
+      row = RANDOM_ROWS[st];
+      break;
+    case PLAYORDER:
+      row = ORDER_ROWS[st % 4];
+      break;
+    default:
+      row = st % 4;
+      break;
+    }
+    const int16_t x = arpStepX(st) + 3, y = 139 - row * 18;
+    const uint16_t colour = st >= played ? ENC_TR_TINT : st == current ? ILI9341_WHITE : ENC_TR_COLOUR;
+    tft.fillRoundRect(x, y, 11, 10, 2, colour);
+  }
+
+  // Captions: division, style, cycles
+  uiText(ARP_DIVISION_STR[division], 14, 175, Arial_8_Bold, ENC_BL_COLOUR);
+  String styleStr = ARP_STYLES[style];
+  styleStr.toUpperCase();
+  uiText(styleStr, 160, 175, Arial_8_Bold, ENC_TR_COLOUR, ALIGN_CENTRE);
+  uiText(arpCyclesCaption(arpCycles), 302, 175, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+
+  renderCorners();
+}
+
+#define ARPK_X0 18 // keyboard: 28 white keys of 10 px, x 18..297
+#define ARPK_Y 134
+#define ARPK_OCT 70
+
+FLASHMEM void renderArpPage2()
+{
+  const int8_t range = ARP_RANGE[min(arpRange, (uint8_t)6)];
+  const int8_t basis = ARP_BASIS[min(arpBasis, (uint8_t)4)];
+  // Octaves played, relative to the octave of the keys held: [lo, hi)
+  const int8_t lo = basis + min(range, (int8_t)0), hi = basis + max(range, (int8_t)0) + 1;
+  // The four octaves shown: from one below the played octave where the range fits
+  int8_t w0 = -1;
+  if (lo < w0)
+    w0 = lo;
+  if (hi > w0 + 4)
+    w0 = hi - 4;
+
+  renderEditFrame("ARPEGGIATOR", 2, 2);
+
+  // Keyboard
+  for (uint8_t k = 0; k < 28; k++)
+    uiFillRect(ARPK_X0 + k * 10, ARPK_Y, 9, 26, UI_PIP_ON);
+  static const uint8_t BLACK_AFTER[5] = {0, 1, 3, 4, 5}; // white keys a black key follows
+  for (uint8_t o = 0; o < 4; o++)
+    for (uint8_t b = 0; b < 5; b++)
+      uiFillRect(ARPK_X0 + o * ARPK_OCT + BLACK_AFTER[b] * 10 + 6, ARPK_Y, 6, 15, UI_PANEL);
+  char buf[24];
+  for (uint8_t o = 0; o < 4; o++)
+  {
+    const int8_t rel = w0 + o;
+    if (rel == 0)
+      strcpy(buf, "PLAYED");
+    else
+      snprintf(buf, sizeof(buf), "%+d", rel);
+    uiText(buf, ARPK_X0 + o * ARPK_OCT + 2, 165, Arial_8_Bold, 0x4A6A);
+  }
+
+  // Range bar and caption (white)
+  const int16_t bx0 = ARPK_X0 + (lo - w0) * ARPK_OCT, bx1 = ARPK_X0 + (hi - w0) * ARPK_OCT - 1;
+  uiFillRect(bx0, 120, bx1 - bx0, 5, ILI9341_WHITE);
+  String rangeStr = String("RANGE ") + ARP_RANGE_STR[min(arpRange, (uint8_t)6)];
+  rangeStr.toUpperCase();
+  const int16_t rw = uiTextWidth(rangeStr.c_str(), Arial_8_Bold);
+  const int16_t rx = constrain((bx0 + bx1) / 2, (int16_t)(16 + rw / 2), (int16_t)(304 - rw / 2));
+  uiText(rangeStr, rx, 92, Arial_8_Bold, ILI9341_WHITE, ALIGN_CENTRE);
+
+  // Basis pointer and caption (light blue), at the start of the basis octave
+  const int16_t px = ARPK_X0 + (basis - w0) * ARPK_OCT;
+  tft.fillTriangle(px - 5, 108, px + 5, 108, px, 116, ENC_TR_COLOUR);
+  String basisStr = String("BASIS ") + ARP_BASIS_STR[min(arpBasis, (uint8_t)4)];
+  basisStr.toUpperCase();
+  const int16_t bw = uiTextWidth(basisStr.c_str(), Arial_8_Bold);
+  // Beside the pointer, left of it if there's room, under the range caption
+  if (px - 9 - bw >= 14)
+    uiText(basisStr, px - 9, 108, Arial_8_Bold, ENC_TR_COLOUR, ALIGN_RIGHT);
+  else
+    uiText(basisStr, px + 9, 108, Arial_8_Bold, ENC_TR_COLOUR);
+
+  // Division (orange) and cycles (yellow, a dot per cycle)
+  uiText(ARP_DIVISION_STR[min(arpDivision, (uint8_t)9)], 18, 178, Arial_8_Bold, ENC_BL_COLOUR);
+  const uint8_t lit = (arpCycles == ARP_INF || arpCycles == ARP_HOLD) ? 3 : arpCycles;
+  for (uint8_t i = 0; i < 3; i++)
+    tft.fillCircle(276 + i * 11, 181, 3, i < lit ? ENC_BR_COLOUR : 0x2146);
+  uiText(arpCyclesCaption(arpCycles), 266, 178, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+
+  renderCorners();
+}
+
 #endif
