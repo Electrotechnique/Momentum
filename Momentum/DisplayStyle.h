@@ -894,4 +894,294 @@ FLASHMEM void renderEnvPage(bool amp)
   renderCorners();
 }
 
+// ---------- PWM pages (Osc 1 PWM, Osc 2 PWM) ----------
+// The pulse, or the variable triangle when the oscillator plays it, in light blue at its pulse
+// width (TR). With the LFO or filter envelope as the source (BL: LFO / F.ENV / MANUAL chips) the
+// manual width is off, so the pulse sits at 50% and a yellow band shows how far the modulation
+// moves its edge (BR). Top right, the LFO and its rate (TL).
+
+#define PWM_X0 18 // two cycles, x 18..237
+#define PWM_CYCLE 110
+#define PWM_N 220
+#define PWM_TOP 94
+#define PWM_BASE 156
+#define UI_DEPTH_EDGE 0x8C40 // #8A8A00, dashed edges of a depth band and depth guides
+
+FLASHMEM void renderPwmPage(uint8_t osc)
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  const bool isA = osc == 1;
+  const uint32_t wave = isA ? g->getWaveformA() : g->getWaveformB();
+  const uint8_t source = isA ? g->getPwmSourceA() : g->getPwmSourceB();
+  const float amt = constrain(isA ? g->getPwmAmtA() : g->getPwmAmtB(), 0.0f, 1.0f);
+  const float pw = source == PWMSOURCEMANUAL ? (isA ? g->getPwA() : g->getPwB()) : 0.0f;
+  const bool tri = wave == WAVEFORM_TRIANGLE_VARIABLE;
+  const bool applies = tri || wave == WAVEFORM_BANDLIMIT_PULSE;
+  const float duty = constrain(0.5f + 0.5f * pw, 0.0f, 1.0f);
+
+  renderEditFrame(isA ? "OSC 1 PWM" : "OSC 2 PWM", 4, osc);
+
+  // Modulation band (BR) around the moving edge: both ways for the LFO, upwards for the envelope
+  if (source != PWMSOURCEMANUAL && amt > 0.0f)
+  {
+    const int16_t reach = (int16_t)lroundf(PWM_CYCLE * 0.5f * amt);
+    for (uint8_t c = 0; c < 2; c++)
+    {
+      const int16_t cx0 = PWM_X0 + c * PWM_CYCLE;
+      const int16_t edge = cx0 + (int16_t)lroundf(PWM_CYCLE * duty);
+      const int16_t bx0 = max((int16_t)(cx0 + 2), (int16_t)(source == PWMSOURCELFO ? edge - reach : edge));
+      const int16_t bx1 = min((int16_t)(cx0 + PWM_CYCLE - 3), (int16_t)(edge + reach));
+      if (bx1 <= bx0)
+        continue;
+      tft.fillRect(bx0, PWM_TOP, bx1 - bx0 + 1, PWM_BASE - PWM_TOP + 1, ENC_BR_TINT);
+      for (int16_t y = PWM_TOP; y <= PWM_BASE; y += 4)
+      {
+        tft.drawFastVLine(bx0, y, 2, UI_DEPTH_EDGE);
+        tft.drawFastVLine(bx1, y, 2, UI_DEPTH_EDGE);
+      }
+    }
+  }
+
+  // Pulse or variable triangle (TR)
+  int16_t ys[PWM_N];
+  for (uint16_t i = 0; i < PWM_N; i++)
+  {
+    const float ph = (float)(i % PWM_CYCLE) / PWM_CYCLE;
+    float level; // 0..1
+    if (tri)
+      level = duty <= 0.0f ? 1.0f - ph : duty >= 1.0f ? ph : ph < duty ? ph / duty : (1.0f - ph) / (1.0f - duty);
+    else
+      level = ph < duty ? 1.0f : 0.0f;
+    ys[i] = PWM_BASE - (int16_t)lroundf(level * (PWM_BASE - PWM_TOP));
+  }
+  if (tri)
+    uiAreaFill(PWM_X0, ys, PWM_N, PWM_BASE, ENC_TR_TINT);
+  uiCurve(PWM_X0, ys, PWM_N, applies ? ENC_TR_COLOUR : UI_DIM, true);
+
+  char buf[40];
+  if (!applies)
+  {
+    String w = getWaveformStr(wave);
+    w.toUpperCase();
+    if (wave == WAVEFORM_SILENT)
+      snprintf(buf, sizeof(buf), "OSC %d OFF", osc);
+    else
+      snprintf(buf, sizeof(buf), "NO PWM ON %s", w.c_str());
+    uiText(buf, PWM_X0, 76, Arial_8_Bold, UI_DIM);
+  }
+  else if (tri)
+  {
+    snprintf(buf, sizeof(buf), "VAR TRIANGLE  SHAPE %.2f", pw);
+    uiText(buf, PWM_X0, 76, Arial_8_Bold, ENC_TR_COLOUR);
+  }
+  else
+  {
+    snprintf(buf, sizeof(buf), "PULSE WIDTH %d%%", (int)lroundf(duty * 100.0f));
+    uiText(buf, PWM_X0, 76, Arial_8_Bold, ENC_TR_COLOUR);
+  }
+
+  // Source (TL picture top right): LFO sine and rate, the filter envelope, or nothing
+  const int16_t mx = 254, my = 88;
+  if (source == PWMSOURCELFO)
+  {
+    int16_t py = my;
+    for (int16_t i = 1; i <= 50; i++)
+    {
+      const int16_t y = my - (int16_t)lroundf(8.0f * sinf(i / 50.0f * TWO_PI * 1.2f));
+      tft.drawLine(mx + i - 1, py, mx + i, y, ENC_TL_COLOUR);
+      py = y;
+    }
+    snprintf(buf, sizeof(buf), "LFO %s", encMap[ENC_TL].ValueStr.c_str());
+    uiText(buf, mx + 25, 102, Arial_8_Bold, UI_CAPTION, ALIGN_CENTRE);
+  }
+  else if (source == PWMSOURCEFENV)
+  {
+    tft.drawLine(mx, my + 8, mx + 8, my - 8, UI_DIM);
+    tft.drawLine(mx + 8, my - 8, mx + 20, my, UI_DIM);
+    tft.drawFastHLine(mx + 20, my, 18, UI_DIM);
+    tft.drawLine(mx + 38, my, mx + 50, my + 8, UI_DIM);
+    uiText("FILTER ENV", mx + 25, 102, Arial_8_Bold, UI_DIM, ALIGN_CENTRE);
+  }
+  else
+  {
+    uiText("NO MOD", mx + 25, 102, Arial_8_Bold, UI_DIM, ALIGN_CENTRE);
+  }
+
+  // Source chips (BL) and depth (BR)
+  static const char *const SOURCES[3] = {"LFO", "F.ENV", "MANUAL"};
+  for (uint8_t i = 0; i < 3; i++)
+  {
+    const int16_t x = PWM_X0 + i * 56;
+    if (i == source)
+    {
+      tft.fillRoundRect(x, 168, 50, 14, 2, ENC_BL_COLOUR);
+      uiText(SOURCES[i], x + 25, 171, Arial_8_Bold, ILI9341_BLACK, ALIGN_CENTRE);
+    }
+    else
+    {
+      tft.drawRoundRect(x, 168, 50, 14, 2, 0x7AE6); // #7A5C30
+      uiText(SOURCES[i], x + 25, 171, Arial_8_Bold, 0xBC88, ALIGN_CENTRE); // #B89040
+    }
+  }
+  if (source == PWMSOURCEMANUAL)
+    uiText("MOD OFF (MANUAL)", 304, 171, Arial_8_Bold, UI_DIM, ALIGN_RIGHT);
+  else
+  {
+    snprintf(buf, sizeof(buf), "DEPTH %s%d%%", source == PWMSOURCELFO ? "+/-" : "+", (int)lroundf(amt * 100.0f));
+    uiText(buf, 304, 171, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+  }
+
+  renderCorners();
+}
+
+// ---------- LFO pages (Pitch LFO, Filter LFO 1 and 2) ----------
+// The LFO waveform in orange (BL), as many cycles as it makes in about 0.8s at its rate (TL),
+// its height and the yellow guides following the depth (BR). Pitch LFO and Filter LFO 1: a
+// ruler with a tick at each cycle start, light blue when synced to MIDI clock (TR). Filter LFO
+// 2: light blue note-on markers where retrigger restarts the phase (TR).
+
+#define LFO_X0 20 // x 20..300
+#define LFO_N 281
+#define LFO_MID 124
+#define LFO_AMP_MAX 32
+#define LFO_WINDOW 0.77f // seconds across the panel
+
+static const int16_t LFO_RETRIG_AT[4] = {20, 90, 134, 226}; // Example note-ons
+
+struct LfoCache
+{
+  bool valid = false;
+  uint32_t wave = 0;
+  float cycles = 0.0f;
+  int16_t amp = 0;
+  bool restarts = false;
+  int16_t y[LFO_N];
+  String waveStr;
+} lfoCache;
+
+// LFO value (-1..1) after t cycles
+FLASHMEM float lfoValue(uint32_t wave, float t)
+{
+  static const float SH[8] = {0.55f, -0.35f, 0.9f, -0.8f, 0.15f, -0.55f, 0.75f, -0.1f};
+  const float ph = t - floorf(t);
+  switch (wave)
+  {
+  case WAVEFORM_SAMPLE_HOLD:
+    return SH[(int)t & 7];
+  case WAVEFORM_TRIANGLE:
+    return oscWaveValue(wave, ph < 0.75f ? ph + 0.25f : ph - 0.75f, 0.0f); // from the middle, rising
+  default:
+    return oscWaveValue(wave, ph, 0.0f);
+  }
+}
+
+FLASHMEM void renderLfoPage(bool filter, uint8_t page)
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  const uint32_t wave = filter ? g->getFilterLfoWaveform() : g->getPitchLfoWaveform();
+  const float rate = filter ? g->getFilterLfoRate() : g->getPitchLfoRate();
+  const float depth = constrain(filter ? g->getFilterLfoAmt() : g->getPitchLfoAmount(), 0.0f, 1.0f);
+  const bool sync = filter ? g->getFilterLfoMidiClockSync() : g->getPitchLfoMidiClockSync();
+  const bool retrig = filter ? g->getFilterLfoRetrig() : g->getPitchLfoRetrig();
+  const bool retrigPage = filter && page == 2;
+  const bool restarts = retrigPage && retrig;
+  const float cycles = constrain(rate * LFO_WINDOW, 0.5f, 16.0f);
+  const int16_t amp = depth > 0.0f ? (int16_t)lroundf(6.0f + (LFO_AMP_MAX - 6) * sqrtf(depth)) : 0;
+  const float cycleW = LFO_N / cycles;
+
+  LfoCache &c = lfoCache;
+  if (!c.valid || c.wave != wave || c.cycles != cycles || c.amp != amp || c.restarts != restarts)
+  {
+    uint8_t next = 1;
+    int16_t start = LFO_X0;
+    for (int16_t i = 0; i < LFO_N; i++)
+    {
+      const int16_t x = LFO_X0 + i;
+      if (restarts && next < 4 && x >= LFO_RETRIG_AT[next])
+        start = LFO_RETRIG_AT[next++];
+      c.y[i] = LFO_MID - (int16_t)lroundf(amp * lfoValue(wave, (x - start) / cycleW));
+    }
+    c.waveStr = getWaveformStr(wave);
+    c.waveStr.toUpperCase();
+    c.wave = wave;
+    c.cycles = cycles;
+    c.amp = amp;
+    c.restarts = restarts;
+    c.valid = true;
+  }
+
+  if (filter)
+    renderEditFrame("FILTER LFO", 3, page);
+  else
+    renderEditFrame("PITCH LFO", 4, 3);
+
+  // Centre line and depth guides (BR)
+  tft.drawFastHLine(PANEL_X + 6, LFO_MID, PANEL_W - 12, UI_GRID);
+  tft.drawFastHLine(PANEL_X + 6, LFO_MID - amp, PANEL_W - 12, UI_DEPTH_EDGE);
+  tft.drawFastHLine(PANEL_X + 6, LFO_MID + amp, PANEL_W - 12, UI_DEPTH_EDGE);
+
+  // Captions: waveform (BL) and depth (BR)
+  const int16_t capY = restarts ? 81 : 72;
+  char buf[40];
+  char pct[8]; // one decimal below 10%
+  snprintf(pct, sizeof(pct), depth < 0.0995f && depth > 0.0f ? "%.1f%%" : "%.0f%%", depth * 100.0f);
+  if (filter)
+    snprintf(buf, sizeof(buf), "CUTOFF +/-%s", pct);
+  else
+    snprintf(buf, sizeof(buf), "+/-%s  %s", pct, retrig ? "RETRIG" : "FREE RUN");
+
+  // Note-on markers (TR) where retrigger restarts the phase; the dotted
+  // lines break where they would cross a caption
+  if (restarts)
+  {
+    tft.setFont(Arial_8_Bold);
+    const int16_t leftEnd = LFO_X0 - 2 + tft.strPixelLen(c.waveStr.c_str()) + 3;
+    const int16_t rightStart = LFO_X0 + LFO_N - 1 - tft.strPixelLen(buf) - 3;
+    for (uint8_t k = 0; k < 4; k++)
+    {
+      const int16_t x = LFO_RETRIG_AT[k];
+      const bool underCaption = x < leftEnd || x > rightStart;
+      tft.fillTriangle(x - 4, 69, x + 4, 69, x, 75, ENC_TR_COLOUR);
+      for (int16_t y = 77; y < 162; y += 4)
+        if (!underCaption || y < capY - 2 || y > capY + 9)
+          tft.drawFastVLine(x, y, 2, 0x4ACF); // #4A5878
+    }
+  }
+
+  // Waveform (BL)
+  uiAreaFill(LFO_X0, c.y, LFO_N, LFO_MID, ENC_BL_FILL);
+  uiCurve(LFO_X0, c.y, LFO_N, ENC_BL_COLOUR, true);
+
+  uiText(c.waveStr, LFO_X0 - 2, capY, Arial_8_Bold, ENC_BL_COLOUR);
+  uiText(buf, LFO_X0 + LFO_N - 1, capY, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+
+  // Rate (TL) bottom left
+  uiText(encMap[ENC_TL].ValueStr, LFO_X0, 179, Arial_8_Bold, ENC_TL_COLOUR);
+
+  if (retrigPage)
+  {
+    uiText(retrig ? "RETRIG ON  NOTE-ON" : "RETRIG OFF  FREE RUN", LFO_X0 + LFO_N - 1, 179, Arial_8_Bold, ENC_TR_COLOUR, ALIGN_RIGHT);
+  }
+  else
+  {
+    // Ruler: a tick at each cycle start, light blue (with half cycles) when synced to MIDI clock (TR)
+    const uint16_t tickColour = sync ? ENC_TR_COLOUR : ENC_TL_COLOUR;
+    tft.drawFastHLine(LFO_X0, 171, LFO_N, 0x6B4D); // #6A6A6A
+    const float step = sync ? cycleW / 2.0f : cycleW;
+    uint8_t k = 0;
+    for (float x = LFO_X0; x < LFO_X0 + LFO_N + 0.5f && k < 40; x += step, k++)
+    {
+      const bool whole = !sync || (k % 2) == 0;
+      tft.drawFastVLine((int16_t)lroundf(x), whole ? 167 : 169, whole ? 9 : 5, tickColour);
+    }
+    if (sync)
+      snprintf(buf, sizeof(buf), "SYNC %s  MIDI CLK", encMap[ENC_TL].ValueStr.c_str());
+    else
+      strcpy(buf, "SYNC OFF");
+    uiText(buf, LFO_X0 + LFO_N - 1, 179, Arial_8_Bold, ENC_TR_COLOUR, ALIGN_RIGHT);
+  }
+
+  renderCorners();
+}
+
 #endif

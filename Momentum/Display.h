@@ -1084,57 +1084,22 @@ FLASHMEM void renderOscPage(size_t no)
   renderCorners();
 }
 
-// Until these pages get their new panel pictures, the existing graphics are drawn inside the panel
 FLASHMEM void renderOscModPage(size_t no)
 {
   switch (no)
   {
   case 1:
-    renderEditFrame("OSC 1 PWM", 4, no);
-    tft.setTextColor(ENC_BL_COLOUR);
-    renderWaveformSymbol(groupvec[activeGroupIndex]->getWaveformA());
-    break;
   case 2:
-    renderEditFrame("OSC 2 PWM", 4, no);
-    tft.setTextColor(ENC_BL_COLOUR);
-    renderWaveformSymbol(groupvec[activeGroupIndex]->getWaveformB());
-    break;
+    renderPwmPage(no);
+    return;
   case 3:
-    renderEditFrame("PITCH LFO", 4, no);
-    tft.setTextColor(ENC_BL_COLOUR);
-    renderWaveformSymbol(groupvec[activeGroupIndex]->getPitchLfoWaveform());
-    break;
-  case 4:
+    renderLfoPage(false, 3);
+    return;
+  default:
     renderEditFrame("OSC PITCH", 4, no);
-    break;
+    renderCorners();
+    return;
   }
-  if (no == 1 && currentPatch.PWMSourceA == PWMSOURCEMANUAL)
-  {
-    if (groupvec[activeGroupIndex]->getWaveformA() == WAVEFORM_BANDLIMIT_PULSE)
-    {
-      tft.setOrigin(-90, -50);
-      renderPulseWidth(groupvec[activeGroupIndex]->getPwA());
-    }
-    else
-    {
-      tft.setOrigin(-30, -55);
-      renderVarTriangle(groupvec[activeGroupIndex]->getPwA());
-    }
-  }
-  else if (no == 2 && currentPatch.PWMSourceB == PWMSOURCEMANUAL)
-  {
-    if (groupvec[activeGroupIndex]->getWaveformB() == WAVEFORM_BANDLIMIT_PULSE)
-    {
-      tft.setOrigin(-90, -50);
-      renderPulseWidth(groupvec[activeGroupIndex]->getPwB());
-    }
-    else
-    {
-      tft.setOrigin(-30, -55);
-      renderVarTriangle(groupvec[activeGroupIndex]->getPwB());
-    }
-  }
-  renderCorners();
 }
 
 FLASHMEM void renderFilterPage(size_t no)
@@ -1147,7 +1112,12 @@ FLASHMEM void renderFilterPage(size_t no)
 
 FLASHMEM void renderFilterModPage(size_t no)
 {
-  renderEditFrame(no == 3 ? "FILTER MOD" : "FILTER LFO", 3, no);
+  if (no < 3)
+  {
+    renderLfoPage(true, no);
+    return;
+  }
+  renderEditFrame("FILTER MOD", 3, no);
   renderCorners();
 }
 
