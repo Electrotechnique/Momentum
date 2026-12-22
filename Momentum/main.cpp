@@ -152,6 +152,7 @@ void buttonCallback(unsigned button_idx, int state);
 #include "Display.h"
 #include "Settings.h"
 #include "FirmwareUpdate.h"
+#include "DevSerial.h" // Development build only (teensymm_dev)
 
 boolean firstPatchLoaded = false;
 
@@ -3481,6 +3482,9 @@ void loop()
     groupvec[activeGroupIndex]->serviceVoices();
     checkPendingPatchRecall();
     serviceFirmwareUpdate();
+#ifdef MOMENTUM_DEV_SERIAL
+    serviceDevSerial();
+#endif
     static uint32_t overloadsReported = 0;
     if (global.cpuGuard.overloads != overloadsReported)
     {

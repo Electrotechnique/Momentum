@@ -55,4 +55,9 @@ namespace settings
 
   int getSettingsOptionsSize();
   int current_setting_size();
+
+  // For the settings list: the option selected, and each option's name and saved value
+  int current_index();
+  const char *option_name(int i);
+  const char *option_value(int i);
 }

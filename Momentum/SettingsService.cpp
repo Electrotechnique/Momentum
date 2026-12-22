@@ -56,6 +56,21 @@ int settings::getSettingsOptionsSize()
   return settingsOptions.size();
 }
 
+int settings::current_index()
+{
+  return selectedSettingIndex;
+}
+
+const char *settings::option_name(int i)
+{
+  return settingsOptions[i].option;
+}
+
+const char *settings::option_value(int i)
+{
+  return settingsOptions[i].value[settingsOptions[i].currentIndex()];
+}
+
 int settings::current_setting_size()
 {
   int i = 0;
