@@ -21,7 +21,7 @@
 #define UI_PANEL 0x0862 // #0A0D11
 #define UI_EDGE 0x1905  // #1C232C
 #define UI_GRID 0x10E4  // #161C23
-#define UI_TRACK 0x2146 // #262B31
+#define UI_TRACK 0x4AAC // #4E5761: unlit pips, bar segments, bar tracks and voice dots
 #define UI_DIM 0x7C32   // #7C8691
 #define UI_TITLE 0xADB8 // #AEB7C1
 #define UI_VALUE 0xF79E // #F2F2F2
@@ -192,9 +192,8 @@ FLASHMEM BarSpec cornerBarSpec(const EncoderMappingStruct &e)
   static const uint8_t OSC_WAVE_STARTS[8] = {0, 7, 23, 40, 60, 80, 100, 120};
   static const uint8_t LFO_WAVE_STARTS[6] = {0, 8, 30, 63, 92, 111};
   BarSpec b = {BarStyle::None, 0, 0, 0.0f};
-  // Value-less corners (Back, Cancel, Save...) show their label only. Bank and patch select
-  // have no value text, but their bars show where you are.
-  if (e.Range == 0 || (!e.ShowValue && e.Parameter != CCbankselectLSB && e.Parameter != patchselect))
+  // Value-less corners (Bank, Patch, Back, Cancel, Save...) show their label only
+  if (e.Range == 0 || !e.ShowValue)
     return b;
   switch (e.Parameter)
   {
@@ -220,15 +219,6 @@ FLASHMEM BarSpec cornerBarSpec(const EncoderMappingStruct &e)
     b.style = BarStyle::Steps;
     b.steps = 6;
     b.index = stepIndex(e.Value, LFO_WAVE_STARTS, 6);
-    return b;
-  case CCbankselectLSB: // Value 0..Range-1
-    b.style = BarStyle::Steps;
-    b.steps = e.Range;
-    b.index = min(e.Value, (uint8_t)(e.Range - 1));
-    return b;
-  case patchselect: // Value 0..Range-1: the last patch fills the bar
-    b.style = BarStyle::Continuous;
-    b.frac = min(1.0f, (e.Value + 1.0f) / e.Range);
     return b;
   default:
     break;
