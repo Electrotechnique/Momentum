@@ -3,15 +3,15 @@
 // Included from Display.h, after tft, encTriColour and colourPriority.
 //
 // Screen grid (320x240):
-//   corners   label/value/bar at the top (y 2-42) and bottom (y 194-236)
+//   corners   label/value/bar at the top (y 2-42) and bottom (y 194-238)
 //   header    y 49-60: chips (left), title and page pips (centre), voice dots (right)
 //   panel     x 4-316, y 64-190
 //
 // Colour rule: each graphic element uses the colour of the encoder that changes it
 // (TL white, TR light blue, BL orange, BR yellow, as encTriColour).
 //
-// Fonts: the ILI9341_t3n Arial fonts are named by cap height, so Arial_8_Bold is the
-// mockups' 11px bold label and Arial_14 their 20px value.
+// Fonts: the ILI9341_t3n Arial fonts are named by cap height, so Arial_14 is the mockups'
+// 20px value. Corner labels are Arial_13_Bold, 1.6 times the mockups' label size.
 
 #ifndef MOMENTUM_DISPLAY_STYLE_H
 #define MOMENTUM_DISPLAY_STYLE_H
@@ -286,7 +286,7 @@ FLASHMEM void renderCornerBar(const EncoderMappingStruct &e, int16_t x0, int16_t
 }
 
 // One corner: triangle, label (encoder colour), value and value bar
-FLASHMEM void renderCorner(uint8_t enc)
+FLASHMEM void renderCorner(uint8_t enc, const ILI9341_t3_font_t &labelFont)
 {
   const EncoderMappingStruct &e = encMap[enc];
   if (!e.active)
@@ -309,21 +309,44 @@ FLASHMEM void renderCorner(uint8_t enc)
     tft.fillTriangle(319, 239, 308, 239, 319, 228, colour);
     break;
   }
-  const int16_t labelY = top ? 4 : 227;
-  const int16_t valueY = top ? 19 : 200;
+  // Label 13px caps (the descenders of the bottom labels still fit above y=240), value 14px
+  const int16_t labelY = top ? 2 : 223;
+  const int16_t valueY = top ? 20 : 199;
   const int16_t barY = top ? 40 : 194;
-  uiText(e.ParameterStr, left ? 14 : 306, labelY, Arial_8_Bold, colour, left ? ALIGN_LEFT : ALIGN_RIGHT);
+  uiText(e.ParameterStr, left ? 14 : 306, labelY, labelFont, colour, left ? ALIGN_LEFT : ALIGN_RIGHT);
   if (e.ShowValue)
     uiText(e.ValueStr, left ? 4 : 316, valueY, Arial_14, UI_VALUE, left ? ALIGN_LEFT : ALIGN_RIGHT);
   renderCornerBar(e, left ? 4 : 196, barY, colour);
 }
 
+// Label font for a row of two corners: 13px bold, or smaller when the two labels would
+// meet in the middle (such as Reverb Damping and Reverb Bass Cut)
+FLASHMEM const ILI9341_t3_font_t &cornerLabelFont(uint8_t left, uint8_t right)
+{
+  static const ILI9341_t3_font_t *const FONTS[3] = {&Arial_13_Bold, &Arial_12_Bold, &Arial_11_Bold};
+  const int16_t space = 306 - 14 - 10; // between the label edges, less a 10px gap
+  for (uint8_t i = 0; i < 2; i++)
+  {
+    tft.setFont(*FONTS[i]);
+    int16_t w = 0;
+    if (encMap[left].active)
+      w += tft.strPixelLen(encMap[left].ParameterStr.c_str());
+    if (encMap[right].active)
+      w += tft.strPixelLen(encMap[right].ParameterStr.c_str());
+    if (w <= space)
+      return *FONTS[i];
+  }
+  return *FONTS[2];
+}
+
 FLASHMEM void renderCorners()
 {
-  renderCorner(ENC_TL);
-  renderCorner(ENC_TR);
-  renderCorner(ENC_BL);
-  renderCorner(ENC_BR);
+  const ILI9341_t3_font_t &topFont = cornerLabelFont(ENC_TL, ENC_TR);
+  const ILI9341_t3_font_t &bottomFont = cornerLabelFont(ENC_BL, ENC_BR);
+  renderCorner(ENC_TL, topFont);
+  renderCorner(ENC_TR, topFont);
+  renderCorner(ENC_BL, bottomFont);
+  renderCorner(ENC_BR, bottomFont);
 }
 
 // ---------- Header band ----------
