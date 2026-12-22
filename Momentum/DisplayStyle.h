@@ -2783,13 +2783,10 @@ FLASHMEM void uiScrollBar(int16_t x, int16_t y, int16_t h, int16_t thumb, size_t
   uiFillRect(x, ty, 3, thumb, colour);
 }
 
-// Bank list (left, the bank being browsed in orange) and the bank's patches, 8 a page (the
-// current one in yellow). Recall Patch and the performance's Choose Patch.
-FLASHMEM void renderPatchListScreen(const char *title)
+// Bank list column: the bank being browsed in orange
+FLASHMEM void renderBankColumn()
 {
-  uiClearBlack();
-  uiListTitle(title);
-  char buf[48], num[8];
+  char buf[48];
   for (uint8_t i = 0; i < 8; i++)
   {
     const int16_t y = 32 + i * 17;
@@ -2797,9 +2794,19 @@ FLASHMEM void renderPatchListScreen(const char *title)
     const ILI9341_t3_font_t &f = on ? Arial_10_Bold : Arial_10;
     if (on)
       tft.fillRoundRect(6, y, 78, 15, 2, ENC_BL_COLOUR);
-    uiText(uiFitText(buf, sizeof(buf), bankNames[i].c_str(), f, 68), 11, y + 3, f, on ? ILI9341_BLACK : 0xA3C6); // #A07A30
+    uiText(uiFitText(buf, sizeof(buf), bankNames[i].c_str(), f, 68), 11, y + 3, f, on ? ILI9341_BLACK : 0xA3C6);
   }
   tft.drawFastVLine(90, 32, 137, UI_EDGE);
+}
+
+// Bank list (left) and the bank's patches, 8 a page (the current one in yellow). Recall,
+// Save and Delete Patch, and the performance's Choose Patch.
+FLASHMEM void renderPatchListScreen(const char *title)
+{
+  uiClearBlack();
+  uiListTitle(title);
+  char buf[48], num[8];
+  renderBankColumn();
 
   const size_t total = patches.size();
   const size_t page = (size_t)currentPatchIndex / 8;
@@ -3207,6 +3214,41 @@ FLASHMEM void renderPerformanceEncScreen()
   uiText("TURN TO ASSIGN  PUSH TO CONFIRM", 160, 179, Arial_8_Bold, UI_DIM, ALIGN_CENTRE);
   for (uint8_t i = 0; i < 4; i++)
     renderLabelledCorner(ENCS[i], "Encoder");
+}
+
+// ---------- Pages without a mockup ----------
+// Restyled with the list title and colours, their content as it was.
+
+// Message box (saving, deleting, initialising): two centred lines on a panel
+FLASHMEM void renderMessageScreen(const char *line1, const char *line2, uint16_t edge)
+{
+  uiClearBlack();
+  uiFillRoundRect5(40, 60, 240, 110, UI_PANEL);
+  tft.drawRoundRect(40, 60, 240, 110, 5, edge);
+  tft.drawRoundRect(41, 61, 238, 108, 4, edge);
+  char buf[40];
+  uiText(uiFitText(buf, sizeof(buf), line1, Arial_16, 220), 160, 92, Arial_16, ENC_BR_COLOUR, ALIGN_CENTRE);
+  uiText(uiFitText(buf, sizeof(buf), line2, Arial_16, 220), 160, 122, Arial_16, UI_VALUE, ALIGN_CENTRE);
+}
+
+// Edit Banks: the bank list, and the bank's patch count and first six patches
+FLASHMEM void renderEditBankScreen()
+{
+  uiClearBlack();
+  uiListTitle("EDIT BANKS");
+  renderBankColumn();
+  char buf[48], num[8];
+  const size_t count = patches[0].patchUID == 0 ? 0 : patches.size();
+  snprintf(buf, sizeof(buf), "%u PATCHES", (unsigned)count);
+  uiSpacedText(buf, 104, 35, Arial_8_Bold, ENC_BR_COLOUR, 1);
+  for (size_t i = 0; i < min(count, (size_t)6); i++)
+  {
+    const int16_t y = 32 + (i + 1) * 17;
+    snprintf(num, sizeof(num), "%03u", (unsigned)(i + 1));
+    uiText(num, 104, y + 3, Arial_10, 0xBDEB);
+    uiText(uiFitText(buf, sizeof(buf), patches[i].patchName.c_str(), Arial_10, 158), 134, y + 3, Arial_10, 0xBDEB);
+  }
+  renderCorners();
 }
 
 #endif

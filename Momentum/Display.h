@@ -628,8 +628,8 @@ FLASHMEM void renderBankList()
 
 FLASHMEM void renderCurrentParameterOverlay()
 {
-  tft.fillRect(40, 30, 230, 150, ILI9341_DARKRED);
-  tft.drawRect(40, 30, 230, 150, ILI9341_RED);
+  uiFillRoundRect5(40, 30, 230, 150, UI_PANEL);
+  tft.drawRoundRect(40, 30, 230, 150, 5, UI_EDGE);
 
   tft.setFont(Arial_12_Bold);
   tft.setTextColor(ILI9341_YELLOW);
@@ -735,142 +735,39 @@ FLASHMEM void renderSeqPosition()
 
 FLASHMEM void renderDeletePatchPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16_Bold);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString(F("Delete Patch"), 160, 26);
-  tft.drawFastHLine(10, 48, tft.width() - 20, ILI9341_RED);
-
-  renderBankList();
-
-  // Patches -  up to 128 in each bank
-  tft.setTextDatum(TL_DATUM);
-  tft.setFont(Arial_12_Bold);
-  tft.setTextColor(ILI9341_LIGHTGREY);
-  size_t offset = ceil(currentPatchIndex / 8);
-
-  for (size_t i = 0; i < min(patches.size(), 8); i++)
-  {
-    if (i + 1 + (8 * offset) <= patches.size())
-    {
-      String patchStr = String(i + 1 + (8 * offset)) + " " + patches[i + (8 * offset)].patchName;
-      if (currentPatchIndex == i + (8 * offset))
-      {
-        tft.setTextColor(ILI9341_BLACK);
-        tft.getTextBounds(patchStr, 110, 57 + (20 * i), &xt, &yt, &wt, &ht);
-        tft.fillRect(xt - 2, yt - 1, wt + 4, ht + 2, ILI9341_YELLOW);
-      }
-      else
-      {
-        tft.setTextColor(ILI9341_DARKYELLOW);
-      }
-      tft.drawString(patchStr, 110, 57 + (20 * i));
-    }
-  }
-  renderCorners();
+  renderPatchListScreen("DELETE PATCH");
 }
 
 FLASHMEM void renderDeleteMessagePage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.fillRect(40, 30, 230, 150, ILI9341_DARKRED);
-  tft.drawRect(40, 30, 230, 150, ILI9341_RED);
-  tft.setFont(Arial_16);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.drawString(F("Deleting Patch"), 160, 100);
-  tft.drawString(currentPatch.PatchName, 160, 125);
+  renderMessageScreen("Deleting Patch", currentPatch.PatchName, UI_SEQ_RED);
 }
 
 FLASHMEM void renderDeleteBankMessagePage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.fillRect(40, 30, 230, 150, ILI9341_DARKRED);
-  tft.drawRect(40, 30, 230, 150, ILI9341_RED);
-  tft.setFont(Arial_16);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.drawString(F("Deleting Bank"), 160, 100);
-  tft.drawString(bankNames[tempBankIndex], 160, 125);
+  renderMessageScreen("Deleting Bank", bankNames[tempBankIndex].c_str(), UI_SEQ_RED);
 }
 
 FLASHMEM void renderSavePage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.fillRect(40, 30, 230, 150, ILI9341_DARKRED);
-  tft.drawRect(40, 30, 230, 150, ILI9341_RED);
-  tft.setFont(Arial_16);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(ILI9341_YELLOW);
-  if (patches[currentPatchIndex].patchUID == 0)
-    tft.drawString(F("Saving Patch"), 160, 100);
-  else
-    tft.drawString(F("Overwriting Patch"), 160, 100);
-  tft.setTextColor(ILI9341_WHITE);
-  if (strlen(currentPatch.PatchName) > 12)
-    tft.drawString(String(currentPatch.PatchName).substring(0, 11) + String(".."), 160, 125);
-  else
-    tft.drawString(currentPatch.PatchName, 160, 125);
+  renderMessageScreen(patches[currentPatchIndex].patchUID == 0 ? "Saving Patch" : "Overwriting Patch", currentPatch.PatchName, ENC_BL_COLOUR);
 }
 
 FLASHMEM void renderReinitialisePage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.fillRect(40, 30, 230, 150, ILI9341_DARKRED);
-  tft.drawRect(40, 30, 230, 150, ILI9341_RED);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString(F("Initialise"), 160, 80);
-  tft.drawString(F("Patch Settings"), 160, 105);
+  renderMessageScreen("Initialise", "Patch Settings", ENC_BL_COLOUR);
 }
 
 FLASHMEM void renderPatchSavingPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16_Bold);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString(F("Save Patch"), 160, 26);
-  tft.drawFastHLine(10, 48, tft.width() - 20, ILI9341_RED);
-
-  renderBankList();
-
-  // Patches -  up to 128 in each bank
-  tft.setTextDatum(TL_DATUM);
-  tft.setFont(Arial_12_Bold);
-  tft.setTextColor(ILI9341_LIGHTGREY);
-  size_t offset = ceil(currentPatchIndex / 8);
-  for (size_t i = 0; i < min(patches.size(), 8); i++)
-  {
-    if (i + 1 + (8 * offset) <= patches.size())
-    {
-      String patchStr = String(i + 1 + (8 * offset)) + " " + patches[i + (8 * offset)].patchName;
-      if (currentPatchIndex == i + (8 * offset))
-      {
-        tft.setTextColor(ILI9341_BLACK);
-        tft.getTextBounds(patchStr, 110, 57 + (20 * i), &xt, &yt, &wt, &ht);
-        tft.fillRect(xt - 2, yt - 1, wt + 4, ht + 2, ILI9341_YELLOW);
-      }
-      else
-      {
-        tft.setTextColor(ILI9341_DARKYELLOW);
-      }
-      tft.drawString(patchStr, 110, 57 + (20 * i));
-    }
-  }
-  renderCorners();
+  renderPatchListScreen("SAVE PATCH");
 }
 
 FLASHMEM void renderPatchNamingPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
+  uiClearBlack();
+  uiListTitle("PATCH NAME");
   tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString(F("Patch Name"), 160, 19);
-  tft.drawFastHLine(10, 42, tft.width() - 20, ILI9341_RED);
   tft.setTextColor(ILI9341_RED);
   tft.setTextDatum(TL_DATUM);
   tft.setCursor(19, 70);
@@ -902,12 +799,9 @@ FLASHMEM void renderPatchNamingPage()
 
 FLASHMEM void renderBankNamingPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
+  uiClearBlack();
+  uiListTitle("BANK NAME");
   tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString(F("Bank Name"), 160, 19);
-  tft.drawFastHLine(10, 42, tft.width() - 20, ILI9341_RED);
   tft.setTextColor(ILI9341_RED);
   tft.setTextDatum(TL_DATUM);
   tft.setCursor(19, 70);
@@ -958,12 +852,9 @@ FLASHMEM void renderBankNamingPage()
 
 FLASHMEM void renderSequenceNamingPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
+  uiClearBlack();
+  uiListTitle("SEQUENCE NAME");
   tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString(F("Sequence Name"), 160, 26);
-  tft.drawFastHLine(10, 49, tft.width() - 20, ILI9341_RED);
   tft.setTextColor(ILI9341_RED);
   tft.setTextDatum(TL_DATUM);
   tft.setCursor(19, 70);
@@ -994,12 +885,9 @@ FLASHMEM void renderSequenceNamingPage()
 
 FLASHMEM void renderPerformanceNamingPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
+  uiClearBlack();
+  uiListTitle("PERFORMANCE NAME");
   tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString(F("Performance Name"), 160, 26);
-  tft.drawFastHLine(10, 49, tft.width() - 20, ILI9341_RED);
   tft.setTextColor(ILI9341_RED);
   tft.setTextDatum(TL_DATUM);
   tft.setCursor(19, 70);
@@ -1133,11 +1021,8 @@ FLASHMEM void renderSequenceRecallPage()
 
 FLASHMEM void renderMIDIPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_BLUE);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("MIDI", 160, 150);
+  uiClearBlack();
+  renderHeader("MIDI", 0, 0);
   renderCorners();
 }
 
@@ -1196,33 +1081,7 @@ FLASHMEM void renderPerformanceRecallPage()
 
 FLASHMEM void renderEditBankPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Edit Banks", 160, 19);
-  tft.drawFastHLine(10, 42, tft.width() - 20, ILI9341_RED);
-
-  renderBankList();
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(ILI9341_YELLOW);
-  if (patches[0].patchUID == 0)
-  {
-    tft.drawString("0 Patches", 120, 51);
-  }
-  else
-  {
-    tft.drawString(String(patches.size()) + " Patches", 120, 51);
-  }
-  for (size_t i = 0; i < min(patches.size(), 6); i++)
-  {
-    tft.setTextColor(ILI9341_DARKYELLOW);
-    if (i + 1 <= patches.size())
-    {
-      tft.drawString(String(i + 1) + " " + patches[i].patchName, 110, 76 + (20 * i));
-    }
-  }
-  renderCorners();
+  renderEditBankScreen();
 }
 
 FLASHMEM void renderDeleteBankPage()
