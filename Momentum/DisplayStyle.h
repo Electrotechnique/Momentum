@@ -676,6 +676,9 @@ FLASHMEM void uiSetupFrameBuffer()
   tft.setFrameBuffer(uiFrameBuffer);
 }
 
+// 32 zero bytes the DMA reads over and over to clear the frame to black
+DMAMEM static uint8_t uiZeroBurst[32] __attribute__((aligned(32)));
+
 // Once, after tft.setRotation(1): draws the template and sets up the channel
 FLASHMEM void uiSetupFrameClear()
 {
@@ -687,6 +690,8 @@ FLASHMEM void uiSetupFrameClear()
   tft.drawRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_EDGE);
   tft.setFrameBuffer(fb);
   arm_dcache_flush(uiFrameTemplate, UI_FRAME_BYTES); // The DMA reads RAM, not the cache
+  memset(uiZeroBurst, 0, sizeof(uiZeroBurst));
+  arm_dcache_flush(uiZeroBurst, sizeof(uiZeroBurst));
   uiClearDma.begin(true);
   uiClearDma.TCD->SOFF = 32;
   uiClearDma.TCD->DOFF = 32;
@@ -699,12 +704,14 @@ FLASHMEM void uiSetupFrameClear()
   uiClearDmaReady = true;
 }
 
-// Copies the template into the frame buffer. False if it couldn't (then clear with the CPU).
-FLASHMEM bool uiClearFrameDma()
+// Fills the frame buffer from src by DMA, yielding meanwhile: a whole frame from src, or the
+// same 32 bytes over and over if repeat. False if it couldn't (then clear with the CPU).
+FLASHMEM bool uiDmaFrame(const void *src, bool repeat)
 {
   if (!uiClearDmaReady)
     return false;
-  uiClearDma.TCD->SADDR = uiFrameTemplate;
+  uiClearDma.TCD->SADDR = src;
+  uiClearDma.TCD->SOFF = repeat ? 0 : 32;
   uiClearDma.TCD->DADDR = uiFrameBuffer;
   uiClearDma.TCD->CITER_ELINKNO = UI_FRAME_BYTES / UI_CLEAR_CHUNK;
   uiClearDma.TCD->BITER_ELINKNO = UI_FRAME_BYTES / UI_CLEAR_CHUNK;
@@ -722,6 +729,25 @@ FLASHMEM bool uiClearFrameDma()
   }
   uiClearDma.clearComplete();
   return true;
+}
+
+// Copies the template (black, with an empty panel) into the frame buffer
+FLASHMEM bool uiClearFrameDma() { return uiDmaFrame(uiFrameTemplate, false); }
+
+// Clears the whole frame to black
+FLASHMEM void uiClearBlack()
+{
+  if (!uiDmaFrame(uiZeroBurst, true))
+    uiFill16(tft.getFrameBuffer(), 0, 320 * 240, UI_BG);
+}
+
+// A filled rounded rect (radius 5): the library draws the two rounded ends, the middle rows
+// are written a row at a time
+FLASHMEM void uiFillRoundRect5(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t colour)
+{
+  tft.fillRoundRect(x, y, w, 10, 5, colour);
+  tft.fillRoundRect(x, y + h - 10, w, 10, 5, colour);
+  uiFillRect(x, y + 5, w, h - 10, colour);
 }
 
 // Clears the screen and draws the header band and an empty panel
@@ -2544,6 +2570,173 @@ FLASHMEM void renderArpPage2()
     tft.fillCircle(276 + i * 11, 181, 3, i < lit ? ENC_BR_COLOUR : 0x2146);
   uiText(arpCyclesCaption(arpCycles), 266, 178, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
 
+  renderCorners();
+}
+
+// ---------- Main page ----------
+// No panel header. Top line: ARP / SEQ / KEY chips (lit when on) and the MIDI channels and
+// clock. Bank name, patch number and name. With the scope on, a scope panel (the trace is drawn
+// by Oscilloscope::Display() after the page) with the voice dots above it; off, 12 voice cells.
+// A peak meter on the right when the VU setting is on. In keyboard mode, when the top corners
+// are on, the top line moves into the header band and the patch block below it.
+
+bool uiScopeOn = false; // set by enableScope()
+
+// Chip for the main page: filled when on, outlined when off
+FLASHMEM int16_t uiMainChip(int16_t x, int16_t y, int16_t h, const char *s, bool on, uint16_t fg, uint16_t bg)
+{
+  const int16_t w = uiSpacedWidth(s, Arial_8_Bold, 1) + 8;
+  if (on)
+    tft.fillRoundRect(x, y, w, h, 2, bg);
+  else
+    tft.drawRoundRect(x, y, w, h, 2, 0x2987); // #2A3038
+  uiSpacedText(s, x + 4, y + (h - 8) / 2, Arial_8_Bold, on ? fg : 0x6BAF, 1); // #6B747E
+  return w;
+}
+
+// "MIDI IN ALL  OUT 1", as renderMIDI() words it
+FLASHMEM void uiMidiCaption(char *buf, size_t n)
+{
+  char in[8];
+  if (midiChannel == MIDI_CHANNEL_OMNI)
+    strcpy(in, "ALL");
+  else
+    snprintf(in, sizeof(in), "%d", midiChannel);
+  if (midiOutCh == 0)
+    snprintf(buf, n, "MIDI IN %s  OUT OFF", in);
+  else
+    switch (MIDIThru)
+    {
+    case midi::Thru::SameChannel:
+      snprintf(buf, n, "MIDI IN %s  THRU SAME CH %d", in, midiChannel);
+      break;
+    case midi::Thru::DifferentChannel:
+      snprintf(buf, n, "MIDI IN %s  THRU CH %d", in, midiOutCh);
+      break;
+    case midi::Thru::Full:
+      snprintf(buf, n, "MIDI IN %s  THRU ALL", in);
+      break;
+    default:
+      snprintf(buf, n, "MIDI IN %s  OUT %d", in, midiOutCh);
+      break;
+    }
+}
+
+// 18 segment peak meter, 6x5 segments on a 7 px pitch, the lowest at yBottom. Read as
+// renderPeak() reads it (the peak over three frames).
+FLASHMEM void renderPeakMeter(int16_t x, int16_t yBottom)
+{
+  static uint8_t lit = 0, count = 0;
+  if (!vuMeter)
+    return;
+  if (global.peak.available())
+  {
+    if (count > 1)
+    {
+      lit = (uint8_t)min(18L, lroundf(global.peak.read() * 18.0f));
+      count = 0;
+    }
+    else
+      count++;
+  }
+  for (uint8_t i = 0; i < 18; i++)
+  {
+    uint16_t c = 0x10C4; // #161B21
+    if (i < lit)
+      c = i >= 16 ? UI_SEQ_RED : i >= 13 ? ENC_BL_COLOUR : UI_VOICE_ON;
+    uiFillRect(x, yBottom - i * 7, 6, 5, c);
+  }
+}
+
+// 12 voice cells, 18x10 in two rows of 6. On: by the voice's unison note (green when not in
+// unison). The border is the group's colour in multi-timbral performances.
+FLASHMEM void renderVoiceCells(int16_t x0, int16_t y0)
+{
+  static const uint16_t NOTE_COLOUR[4] = {UI_VOICE_ON, ENC_BR_COLOUR, ENC_BL_COLOUR, ENC_TR_COLOUR};
+  const bool multi = groupvec.size() > 1;
+  const size_t n = min((size_t)12, (size_t)global.maxVoices());
+  size_t i = 0;
+  for (size_t group = 0; group < groupvec.size(); group++)
+    for (size_t voice = 0; voice < groupvec[group]->size() && i < n; voice++, i++)
+    {
+      Voice *v = (*groupvec[group])[voice];
+      const int16_t x = x0 + (i % 6) * 22, y = y0 + (i / 6) * 14;
+      tft.fillRoundRect(x, y, 18, 10, 2, v->on() ? NOTE_COLOUR[v->noteId() & 3] : 0x10A3); // #11161C
+      tft.drawRoundRect(x, y, 18, 10, 2, multi ? colourPriority[(group + 1) % 5] : 0x2987);
+    }
+  for (; i < n; i++)
+  {
+    const int16_t x = x0 + (i % 6) * 22, y = y0 + (i / 6) * 14;
+    tft.fillRoundRect(x, y, 18, 10, 2, 0x10A3);
+    tft.drawRoundRect(x, y, 18, 10, 2, 0x2987);
+  }
+}
+
+FLASHMEM void renderMainScreen()
+{
+  uiClearBlack();
+  const bool kbd = keyboardActive && (encMap[ENC_TL].active || encMap[ENC_TR].active);
+
+  // Top line: chips, MIDI and clock
+  char midi[40], clk[16];
+  uiMidiCaption(midi, sizeof(midi));
+  if (MIDIClkSignal)
+    strcpy(clk, "MIDI CLK");
+  else
+    snprintf(clk, sizeof(clk), "BPM %.1f", currentSequence.bpm);
+  const uint16_t clkColour = MIDIClkSignal ? UI_VOICE_ON : UI_DIM;
+  if (!kbd)
+  {
+    int16_t x = 6;
+    x += uiMainChip(x, 6, 14, "ARP", arpRunning, ILI9341_BLACK, ENC_TR_COLOUR) + 4;
+    x += uiMainChip(x, 6, 14, "SEQ", currentSequence.running, ILI9341_WHITE, UI_SEQ_RED) + 4;
+    uiMainChip(x, 6, 14, "KEY", keyboardActive, ILI9341_BLACK, UI_PIP_ON);
+    uiSpacedText(midi, 312 - uiSpacedWidth(midi, Arial_8_Bold, 1), 7, Arial_8_Bold, UI_DIM, 1);
+    uiSpacedText(clk, 312 - uiSpacedWidth(clk, Arial_8_Bold, 1), 20, Arial_8_Bold, clkColour, 1);
+  }
+  else
+  {
+    int16_t x = 4;
+    x += uiMainChip(x, 49, 11, "ARP", arpRunning, ILI9341_BLACK, ENC_TR_COLOUR) + 3;
+    x += uiMainChip(x, 49, 11, "SEQ", currentSequence.running, ILI9341_WHITE, UI_SEQ_RED) + 3;
+    uiMainChip(x, 49, 11, "KEY", keyboardActive, ILI9341_BLACK, UI_PIP_ON);
+    const int16_t cw = uiTextWidth(clk, Arial_8_Bold);
+    uiText(clk, 312, 51, Arial_8_Bold, clkColour, ALIGN_RIGHT);
+    uiText(midi, 312 - cw - 10, 51, Arial_8_Bold, UI_DIM, ALIGN_RIGHT);
+  }
+
+  // Patch block: bank, number and name, the name on the number's baseline
+  const int16_t bankY = kbd ? 66 : uiScopeOn ? 41 : 47;
+  const int16_t numY = kbd ? 77 : uiScopeOn ? 58 : 66;
+  const ILI9341_t3_font_t &numFont = kbd ? Arial_24_Bold : Arial_28_Bold;
+  String bank = cardStatus ? bankNames[currentBankIndex] : String("NO SD CARD");
+  bank.toUpperCase();
+  uiSpacedText(bank.c_str(), 20, bankY, Arial_8_Bold, ENC_BL_COLOUR, 2);
+  char num[8];
+  snprintf(num, sizeof(num), "%03d", currentPatchIndex + 1);
+  uiSpacedText(num, 18, numY, numFont, ENC_BR_COLOUR, -1);
+  const int16_t base = numY + numFont.cap_height;
+  const int16_t nameX = 18 + uiSpacedWidth(num, numFont, -1) + 10;
+  static const ILI9341_t3_font_t *const NAME_FONTS[5] = {&Arial_18, &Arial_16, &Arial_14, &Arial_12, &Arial_10};
+  uint8_t f = kbd ? 1 : 0;
+  while (f < 4 && nameX + uiTextWidth(currentPatchName.c_str(), *NAME_FONTS[f]) > 300)
+    f++;
+  uiText(currentPatchName, nameX, base - NAME_FONTS[f]->cap_height, *NAME_FONTS[f], UI_VALUE);
+
+  if (uiScopeOn)
+  {
+    renderVoiceDots(228, 97);
+    // Scope panel: the trace (x 8..295, y 108..184) is drawn over it after the page
+    uiFillRoundRect5(4, 104, 296, 84, UI_PANEL);
+    tft.drawRoundRect(4, 104, 296, 84, 5, UI_EDGE);
+    tft.drawFastHLine(8, 146, 288, UI_GRID);
+    for (uint8_t k = 1; k < 4; k++)
+      tft.drawFastVLine(8 + k * 72, 110, 73, UI_GRID);
+  }
+  else
+    renderVoiceCells(20, 118);
+
+  renderPeakMeter(306, 184);
   renderCorners();
 }
 

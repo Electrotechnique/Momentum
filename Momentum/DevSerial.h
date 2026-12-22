@@ -5,6 +5,8 @@
 //   'P' and a byte           go to that page (State value)
 //   'E', encoder, signed byte turn an encoder (0 TR, 1 BR, 2 TL, 3 BL, as ENC_*) that many steps
 //   'U' and a byte           push that encoder
+//   'N', note, velocity      play a note (velocity 0 releases it), as if from MIDI
+//   'K'                      toggle keyboard mode, as holding Vol Up and Vol Down does
 //   'T'                      print the frame drawing times and audio CPU since the last 'T'
 //   'X'                      toggle timing the drawing alone (the scheduler is stopped during it)
 
@@ -54,10 +56,10 @@ FLASHMEM void serviceDevSerial()
   if (!Serial.available())
     return;
   int cmd = Serial.read();
-  if (cmd == 'P' || cmd == 'E' || cmd == 'U')
+  if (cmd == 'P' || cmd == 'E' || cmd == 'U' || cmd == 'N')
   {
     uint8_t arg[2] = {0, 0};
-    uint8_t need = cmd == 'E' ? 2 : 1;
+    uint8_t need = (cmd == 'E' || cmd == 'N') ? 2 : 1;
     elapsedMillis waited;
     for (uint8_t i = 0; i < need && waited < 200;)
       if (Serial.available())
@@ -67,10 +69,24 @@ FLASHMEM void serviceDevSerial()
       state = (State)arg[0];
       setEncodersState(state);
     }
+    else if (cmd == 'N')
+    {
+      const byte ch = midiChannel == MIDI_CHANNEL_OMNI ? 1 : midiChannel;
+      if (arg[1] > 0)
+        myNoteOn(ch, arg[0] & 127, arg[1] & 127);
+      else
+        myNoteOff(ch, arg[0] & 127, 0);
+    }
     else if (arg[0] < 4 && cmd == 'E')
       encoderCallback(arg[0] + 4, 0, (int8_t)arg[1]);
     else if (arg[0] < 4)
       encoderButtonCallback(arg[0] + 4, HIGH);
+    return;
+  }
+  if (cmd == 'K')
+  {
+    keyboardActive = !keyboardActive;
+    setEncodersState(state);
     return;
   }
   if (cmd == 'T')

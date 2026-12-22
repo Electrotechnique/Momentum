@@ -15,10 +15,10 @@
 
 #define SCOPE_RING_SIZE 8192 // samples (16KB), power of two and a multiple of AUDIO_BLOCK_SAMPLES
 #define SCOPE_RING_MASK (SCOPE_RING_SIZE - 1)
-#define SCOPE_X 96
-#define SCOPE_WIDTH 128
-#define SCOPE_Y_TOP 167
-#define SCOPE_Y_BOTTOM 237
+#define SCOPE_X 8 // inside the main page's scope panel
+#define SCOPE_WIDTH 288
+#define SCOPE_Y_TOP 108
+#define SCOPE_Y_BOTTOM 184
 #define SCOPE_COLOUR 0x07B0
 #define SCOPE_CYCLES 2           // cycles of the lowest note to show
 #define SCOPE_MIN_SPAN 128       // samples; high notes show more cycles so the trace isn't stretched
@@ -51,6 +51,18 @@ private:
   float scale = SCOPE_MIN_SCALE;    // display thread only
 
   inline int16_t sampleAt(uint32_t n) const { return ring[n & SCOPE_RING_MASK]; }
+  // Column x, rows y0..y1 (already inside the window): straight into the frame buffer
+  inline void vspan(uint16_t *fb, int16_t x, int16_t y0, int16_t y1) const
+  {
+    if (!fb)
+    {
+      display->drawFastVLine(x, y0, y1 - y0 + 1, SCOPE_COLOUR);
+      return;
+    }
+    uint16_t *p = fb + y0 * 320 + x;
+    for (int16_t y = y0; y <= y1; y++, p += 320)
+      *p = SCOPE_COLOUR;
+  }
   inline int16_t toY(int32_t v, float k) const
   {
     int32_t y = ((SCOPE_Y_TOP + SCOPE_Y_BOTTOM) / 2) - (int32_t)(v * k);
@@ -164,6 +176,7 @@ void Oscilloscope::Display()
   if (scale < SCOPE_MIN_SCALE)
     scale = SCOPE_MIN_SCALE;
   const float k = ((SCOPE_Y_BOTTOM - SCOPE_Y_TOP) / 2 - 2) / scale; // 2px headroom
+  uint16_t *fb = display->width() == 320 ? display->getFrameBuffer() : NULL;
 
   if (span < 2 * SCOPE_WIDTH)
   {
@@ -180,7 +193,7 @@ void Oscilloscope::Display()
       if (c > 0)
       {
         int16_t yTop = min(y, prevY), yBottom = max(y, prevY);
-        display->drawFastVLine(SCOPE_X + c - 1, yTop, yBottom - yTop + 1, SCOPE_COLOUR);
+        vspan(fb, SCOPE_X + c - 1, yTop, yBottom);
       }
       prevY = y;
     }
@@ -208,7 +221,7 @@ void Oscilloscope::Display()
       yTop = prevY;
     if (prevY > yBottom)
       yBottom = prevY;
-    display->drawFastVLine(SCOPE_X + c, yTop, yBottom - yTop + 1, SCOPE_COLOUR);
+    vspan(fb, SCOPE_X + c, yTop, yBottom);
     prevY = toY(sampleAt(b - 1), k);
   }
 }

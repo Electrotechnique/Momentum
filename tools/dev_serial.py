@@ -7,6 +7,8 @@ Commands run in order:
     page N        go to page N (State value, e.g. 9 = Oscillator 1)
     enc E D       turn encoder E (0 TR, 1 BR, 2 TL, 3 BL) by D steps
     push E        push encoder E
+    note N V      play note N at velocity V (V 0 releases it)
+    kbd           toggle keyboard mode
     wait S        wait S seconds
     shot F.png    save a screenshot (and F@2x.png)
     timing        print frame drawing times and audio CPU since the last 'timing'
@@ -72,6 +74,11 @@ def main(port, *cmds):
                 print(s.readline().decode(errors="replace").strip())
             elif c == "push":
                 s.write(b"U" + bytes([int(cmds.pop(0))]))
+            elif c == "kbd":
+                s.write(b"K")
+            elif c == "note":
+                n, v = int(cmds.pop(0)), int(cmds.pop(0))
+                s.write(b"N" + bytes([n & 127, v & 127]))
             elif c == "wait":
                 time.sleep(float(cmds.pop(0)))
             elif c == "shot":

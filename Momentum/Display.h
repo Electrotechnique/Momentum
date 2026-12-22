@@ -1247,17 +1247,7 @@ FLASHMEM void renderArpPage(uint8_t no)
 
 FLASHMEM void renderMainPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  renderPatchNameAndBank();
-  renderMidiClk();
-  renderArpIndicator();
-  if (!arpRunning)
-    renderSeqIndicator();
-  renderKeyboardIndicator();
-  renderPeak();
-  renderCorners();
-  renderMIDI();
-  renderVoiceGrid();
+  renderMainScreen();
 }
 
 FLASHMEM void renderPerformanceName()
@@ -1612,6 +1602,7 @@ FLASHMEM void showCurrentParameterOverlay(String param, String val)
 FLASHMEM void enableScope(boolean enable)
 {
   enable ? global.scope.ScreenSetup(&tft) : global.scope.ScreenSetup(NULL);
+  uiScopeOn = enable;
 }
 
 #ifdef MOMENTUM_DEV_SERIAL
@@ -1670,12 +1661,15 @@ void updateScreenDMA(bool showScope = false)
   if (showScope)
   {
 #ifdef MOMENTUM_DEV_SERIAL
+    const int devScopeState = devExclusive ? threads.stop() : 0; // Times the scope alone
     const uint32_t scopeStart = micros();
 #endif
     global.scope.setPeriod(scopePeriodSamples());
     global.scope.Display(); // Draws only if the scope is enabled
 #ifdef MOMENTUM_DEV_SERIAL
     devRecordScope(micros() - scopeStart);
+    if (devExclusive)
+      threads.start(devScopeState);
 #endif
   }
 #ifdef MOMENTUM_DEV_SERIAL
