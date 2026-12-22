@@ -11,6 +11,9 @@ Commands run in order:
     shot F.png    save a screenshot (and F@2x.png)
     timing        print frame drawing times and audio CPU since the last 'timing'
     excl          toggle timing the drawing alone (the scheduler is stopped while a frame is drawn)
+    vals          print the four encoder values and counters (TR BR TL BL). A small-range
+                  encoder steps only after several turns and its counter carries over, so
+                  to change a value, turn one step at a time until vals shows the change
 
     python tools/dev_serial.py COM7 page 9 wait 1 shot osc1.png timing wait 5 timing
 """
@@ -62,6 +65,10 @@ def main(port, *cmds):
                 time.sleep(0.03)
             elif c == "excl":
                 s.write(b"X")
+                print(s.readline().decode(errors="replace").strip())
+            elif c == "vals":
+                s.reset_input_buffer()
+                s.write(b"V")
                 print(s.readline().decode(errors="replace").strip())
             elif c == "push":
                 s.write(b"U" + bytes([int(cmds.pop(0))]))

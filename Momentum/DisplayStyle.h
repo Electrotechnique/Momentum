@@ -1184,4 +1184,452 @@ FLASHMEM void renderLfoPage(bool filter, uint8_t page)
   renderCorners();
 }
 
+// ---------- Noise & Unison page (Osc 3) ----------
+// Left: a noise trace in orange, as tall as the noise level (BL), captioned PINK or WHITE by the
+// sign of the level. Right: the unison picture (BR): four held notes, each with its oscillators
+// in yellow spread apart by the detune (TL); one block a note when unison is off. In chord mode
+// a two octave keyboard lights the chord's notes (TL picks the chord).
+
+#define NOISE_X0 14
+#define NOISE_PTS 65 // a point every 2px, x 14..142
+#define NOISE_MID 126
+#define NOISE_AMP 30
+#define UNI_CX 238 // centre of the unison blocks
+#define UNI_X0 176
+#define UNI_X1 300
+
+struct NoiseTrace
+{
+  bool valid = false;
+  int8_t white[NOISE_PTS];
+  int8_t pink[NOISE_PTS];
+} noiseTrace;
+
+// Fixed seed so the trace doesn't flicker. Pink: the sum of four random rows held for 1, 2, 4
+// and 8 points, so it is smoother than white.
+FLASHMEM void noiseTraceInit(NoiseTrace &n)
+{
+  uint32_t seed = 3;
+  auto rnd = [&]() -> float
+  {
+    seed = seed * 1664525u + 1013904223u;
+    return (int32_t)seed / 2147483648.0f;
+  };
+  float white[NOISE_PTS], pink[NOISE_PTS], rows[4] = {0, 0, 0, 0};
+  float wPeak = 0.0f, pPeak = 0.0f;
+  for (uint8_t i = 0; i < NOISE_PTS; i++)
+  {
+    white[i] = rnd();
+    for (uint8_t r = 0; r < 4; r++)
+      if (i % (1 << r) == 0)
+        rows[r] = rnd();
+    pink[i] = rows[0] + rows[1] + rows[2] + rows[3];
+    wPeak = max(wPeak, fabsf(white[i]));
+    pPeak = max(pPeak, fabsf(pink[i]));
+  }
+  for (uint8_t i = 0; i < NOISE_PTS; i++)
+  {
+    n.white[i] = (int8_t)lroundf(white[i] / wPeak * 127.0f);
+    n.pink[i] = (int8_t)lroundf(pink[i] / pPeak * 127.0f);
+  }
+  n.valid = true;
+}
+
+FLASHMEM void renderNoiseUnisonPage()
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  if (!noiseTrace.valid)
+    noiseTraceInit(noiseTrace);
+
+  renderEditFrame("NOISE & UNISON", 4, 3);
+
+  // Noise (BL)
+  const float pink = g->getPinkNoiseLevel(), white = g->getWhiteNoiseLevel();
+  const float level = constrain(pink > 0.0f ? pink : white, 0.0f, 1.0f);
+  tft.drawFastHLine(NOISE_X0, NOISE_MID - NOISE_AMP, 130, 0x59C0); // #5A3B00
+  tft.drawFastHLine(NOISE_X0, NOISE_MID + NOISE_AMP, 130, 0x59C0);
+  tft.drawFastHLine(NOISE_X0, NOISE_MID, 130, UI_GRID);
+  if (level <= 0.0f)
+  {
+    tft.drawFastHLine(NOISE_X0, NOISE_MID, 129, UI_DIM);
+    uiText("NOISE OFF", NOISE_X0, 71, Arial_8_Bold, UI_DIM);
+  }
+  else
+  {
+    const int8_t *trace = pink > 0.0f ? noiseTrace.pink : noiseTrace.white;
+    const float scale = NOISE_AMP * level / 127.0f;
+    int16_t py = NOISE_MID - (int16_t)lroundf(trace[0] * scale);
+    for (uint8_t i = 1; i < NOISE_PTS; i++)
+    {
+      const int16_t y = NOISE_MID - (int16_t)lroundf(trace[i] * scale);
+      tft.drawLine(NOISE_X0 + (i - 1) * 2, py, NOISE_X0 + i * 2, y, ENC_BL_COLOUR);
+      py = y;
+    }
+    uiText(pink > 0.0f ? "NOISE  PINK" : "NOISE  WHITE", NOISE_X0, 71, Arial_8_Bold, ENC_BL_COLOUR);
+  }
+
+  tft.drawFastVLine(160, 76, 103, UI_EDGE);
+
+  // Unison (BR)
+  const uint8_t mode = g->params().unisonMode;
+  static const char *const MODES[3] = {"UNISON  OFF", "UNISON  DYNAMIC", "UNISON  CHORD"};
+  uiText(MODES[min(mode, (uint8_t)2)], 304, 71, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+
+  if (mode == 2)
+  {
+    // Chord: the notes of the chord on two octaves from C
+    const uint8_t chord = g->params().chordDetune & 127;
+    uint32_t lit = 0;
+    for (uint8_t v = 0; v < 12; v++)
+      lit |= 1UL << min(CHORD_DETUNE[v][chord], (uint32_t)23);
+    static const uint8_t WHITE_SEMI[7] = {0, 2, 4, 5, 7, 9, 11};
+    static const uint8_t BLACK_AFTER[5] = {0, 1, 3, 4, 5}; // white key a black key follows
+    static const uint8_t BLACK_SEMI[5] = {1, 3, 6, 8, 10};
+    const int16_t kx = 175, ky = 92;
+    for (uint8_t o = 0; o < 2; o++)
+      for (uint8_t k = 0; k < 7; k++)
+      {
+        const bool on = lit & (1UL << (o * 12 + WHITE_SEMI[k]));
+        tft.fillRect(kx + (o * 7 + k) * 9, ky, 8, 44, on ? ENC_BR_COLOUR : UI_PIP_ON);
+      }
+    for (uint8_t o = 0; o < 2; o++)
+      for (uint8_t k = 0; k < 5; k++)
+      {
+        const bool on = lit & (1UL << (o * 12 + BLACK_SEMI[k]));
+        const int16_t x = kx + (o * 7 + BLACK_AFTER[k]) * 9 + 6; // centred on the gap after the white key
+        tft.fillRect(x, ky, 5, 27, UI_PANEL);
+        if (on)
+          tft.fillRect(x + 1, ky, 3, 26, ENC_BR_COLOUR);
+      }
+    uiText("C", kx + 1, ky + 48, Arial_8_Bold, UI_DIM);
+    uiText("C", kx + 63 + 1, ky + 48, Arial_8_Bold, UI_DIM);
+    String name = String("CHORD  ") + CDT_STR[chord];
+    name.toUpperCase();
+    uiText(name, UNI_CX, 177, Arial_8_Bold, ENC_TL_COLOUR, ALIGN_CENTRE);
+  }
+  else
+  {
+    // Four notes (one when monophonic), each with its oscillators: 12 voices x 2 oscillators
+    // shared between the notes held
+    const bool mono = currentPatch.MonophonicMode != 0;
+    const uint8_t rows = mono ? 1 : 4;
+    const uint8_t count = mode == 0 ? 1 : (mono ? 24 : 6);
+    const int16_t bw = count > 6 ? 2 : 4;
+    const float step = mode == 0 ? 0.0f : mono ? 3.0f + (currentPatch.Detune & 127) * 2.0f / 127.0f
+                                                : 5.0f + (currentPatch.Detune & 127) * 13.0f / 127.0f;
+    const float half = (count - 1) * 0.5f;
+    char label[4] = "N1";
+    for (uint8_t n = 0; n < rows; n++)
+    {
+      const int16_t y = mono ? 130 : 100 + n * 20;
+      tft.drawFastHLine(UNI_X0, y, UNI_X1 - UNI_X0 + 1, UI_GRID);
+      label[1] = '1' + n;
+      if (!mono)
+        uiText(label, UNI_X0, y - 3, Arial_8_Bold, UI_DIM);
+      for (uint8_t k = 0; k < count; k++)
+        tft.fillRect(UNI_CX - bw / 2 + (int16_t)lroundf((k - half) * step), y - 4, bw, 8, ENC_BR_COLOUR);
+      if (count > 1)
+      {
+        const int16_t s = (int16_t)lroundf(half * step);
+        tft.drawFastHLine(UNI_CX - s, y + 7, 2 * s + 1, UI_CAPTION);
+      }
+    }
+    if (mode == 0)
+      uiText("ONE VOICE PER NOTE", UNI_CX, 177, Arial_8_Bold, UI_DIM, ALIGN_CENTRE);
+    else
+      uiText("SPREAD = DETUNE", UNI_CX, 177, Arial_8_Bold, UI_CAPTION, ALIGN_CENTRE);
+  }
+
+  renderCorners();
+}
+
+// ---------- Osc Effects page (Osc 4) ----------
+// Osc 1 (white) and Osc 2 (light blue) as small waves into the effect box (BL: Off, XOR or
+// X Mod) and the result in orange. Level bars along the bottom (TR level 1, BR level 2). In
+// X Mod the louder oscillator is the carrier and the other modulates it by 1 - its level.
+
+#define FX_IN_X0 14
+#define FX_IN_N 71
+#define FX_OUT_X0 178
+#define FX_OUT_N 129
+#define FX_OUT_MID 124
+#define FX_OUT_AMP 34
+
+struct OscFxCache
+{
+  bool valid = false;
+  uint32_t waveA = 0, waveB = 0;
+  float pwA = 0, pwB = 0, levelA = 0, levelB = 0;
+  uint8_t fx = 0;
+  int16_t a[FX_IN_N], b[FX_IN_N], out[FX_OUT_N];
+} oscFxCache;
+
+FLASHMEM void oscFxCompute(OscFxCache &c)
+{
+  for (uint16_t i = 0; i < FX_IN_N; i++)
+  {
+    const float t = (float)i / (FX_IN_N - 1);
+    c.a[i] = 98 - (int16_t)lroundf(12.0f * oscWaveValue(c.waveA, fmodf(2.0f * t, 1.0f), c.pwA));
+    c.b[i] = 150 - (int16_t)lroundf(12.0f * oscWaveValue(c.waveB, fmodf(3.0f * t, 1.0f), c.pwB));
+  }
+  float v[FX_OUT_N];
+  float peak = 1.0f;
+  const bool carrierA = c.levelA > c.levelB; // as VoiceGroup::setOscFX
+  for (uint16_t i = 0; i < FX_OUT_N; i++)
+  {
+    const float t = (float)i / (FX_OUT_N - 1);
+    const float pa = fmodf(3.0f * t, 1.0f), pb = fmodf(4.5f * t, 1.0f);
+    if (c.fx == OSCFXXMOD)
+    {
+      const float depth = 1.0f - (carrierA ? c.levelB : c.levelA);
+      const float mod = carrierA ? oscWaveValue(c.waveB, pb, c.pwB) : oscWaveValue(c.waveA, pa, c.pwA);
+      float ph = (carrierA ? 3.0f : 4.5f) * t + 0.4f * depth * mod;
+      ph -= floorf(ph);
+      v[i] = carrierA ? oscWaveValue(c.waveA, ph, c.pwA) : oscWaveValue(c.waveB, ph, c.pwB);
+    }
+    else
+    {
+      const float a = oscWaveValue(c.waveA, pa, c.pwA), b = oscWaveValue(c.waveB, pb, c.pwB);
+      v[i] = c.levelA * a + c.levelB * b;
+      if (c.fx == OSCFXXOR && c.waveA != WAVEFORM_SILENT && c.waveB != WAVEFORM_SILENT)
+        v[i] += (c.levelA + c.levelB) * 0.5f * ((a >= 0.0f) != (b >= 0.0f) ? 1.0f : -1.0f);
+    }
+    peak = max(peak, fabsf(v[i]));
+  }
+  for (uint16_t i = 0; i < FX_OUT_N; i++)
+    c.out[i] = FX_OUT_MID - (int16_t)lroundf(FX_OUT_AMP * v[i] / peak);
+  c.valid = true;
+}
+
+FLASHMEM void renderOscFxPage()
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  OscFxCache &c = oscFxCache;
+  const uint32_t waveA = g->getWaveformA(), waveB = g->getWaveformB();
+  const float pwA = g->getPwA(), pwB = g->getPwB();
+  const float levelA = constrain(g->getOscLevelA(), 0.0f, 1.0f), levelB = constrain(g->getOscLevelB(), 0.0f, 1.0f);
+  const uint8_t fx = g->getOscFX();
+  if (!c.valid || c.waveA != waveA || c.waveB != waveB || c.pwA != pwA || c.pwB != pwB ||
+      c.levelA != levelA || c.levelB != levelB || c.fx != fx)
+  {
+    c.waveA = waveA;
+    c.waveB = waveB;
+    c.pwA = pwA;
+    c.pwB = pwB;
+    c.levelA = levelA;
+    c.levelB = levelB;
+    c.fx = fx;
+    oscFxCompute(c);
+  }
+
+  renderEditFrame("OSC EFFECTS", 4, 4);
+
+  // Inputs
+  uiText("OSC 1", FX_IN_X0, 71, Arial_8_Bold, ENC_TL_COLOUR);
+  uiCurve(FX_IN_X0, c.a, FX_IN_N, waveA == WAVEFORM_SILENT ? UI_DIM : ENC_TL_COLOUR, true);
+  uiText("OSC 2", FX_IN_X0, 123, Arial_8_Bold, ENC_TR_COLOUR);
+  uiCurve(FX_IN_X0, c.b, FX_IN_N, waveB == WAVEFORM_SILENT ? UI_DIM : ENC_TR_COLOUR, true);
+
+  // The effect (BL)
+  tft.drawLine(88, 98, 108, 120, 0x3A09); // #3A424C
+  tft.drawLine(88, 150, 108, 128, 0x3A09);
+  const bool on = fx == OSCFXXMOD || fx == OSCFXXOR;
+  tft.fillRoundRect(108, 110, 44, 28, 3, on ? ENC_BL_TINT : UI_PANEL);
+  tft.drawRoundRect(108, 110, 44, 28, 3, on ? ENC_BL_COLOUR : UI_DIM);
+  uiText(fx == OSCFXXMOD ? "X MOD" : fx == OSCFXXOR ? "XOR" : "OFF", 130, 120, Arial_8_Bold,
+         on ? ENC_BL_COLOUR : UI_DIM, ALIGN_CENTRE);
+  tft.drawFastHLine(152, 124, 16, ENC_BL_COLOUR);
+  tft.fillTriangle(168, 120, 174, 124, 168, 128, ENC_BL_COLOUR);
+
+  // Output
+  uiText(on ? "OUT" : "OUT  MIX", 306, 71, Arial_8_Bold, ENC_BL_COLOUR, ALIGN_RIGHT);
+  uiCurve(FX_OUT_X0, c.out, FX_OUT_N, ENC_BL_COLOUR, true);
+
+  // Levels (TR, BR)
+  const int16_t wA = (int16_t)lroundf(140 * levelA), wB = (int16_t)lroundf(140 * levelB);
+  tft.fillRect(FX_IN_X0 + wA, 172, 140 - wA, 6, UI_TRACK);
+  tft.fillRect(FX_IN_X0, 172, wA, 6, ENC_TR_COLOUR);
+  tft.fillRect(166 + wB, 172, 140 - wB, 6, UI_TRACK);
+  tft.fillRect(166, 172, wB, 6, ENC_BR_COLOUR);
+  uiText("LEVEL 1", FX_IN_X0, 181, Arial_8_Bold, ENC_TR_COLOUR);
+  uiText("LEVEL 2", 306, 181, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+
+  renderCorners();
+}
+
+// ---------- Amplifier page 2 ----------
+// Quadrants. TL: the envelope shape, attack and decay. BL: velocity to level, the curve the
+// amp uses. BR: voice mode chips in the order the encoder steps through them. TR: unused.
+
+#define AMPS_ATT_X0 18
+#define AMPS_DEC_X0 84
+#define AMPS_MINI_N 61
+#define AMPS_MINI_BASE 120
+#define AMPS_MINI_H 34
+#define AMPS_VEL_X0 18
+#define AMPS_VEL_N 133
+#define AMPS_VEL_BASE 178
+
+struct AmpShapeCache
+{
+  bool valid = false;
+  uint8_t shapeIdx = 0, velSens = 0;
+  int16_t att[AMPS_MINI_N], dec[AMPS_MINI_N], vel[AMPS_VEL_N];
+  String shapeStr;
+} ampShapeCache;
+
+FLASHMEM void renderAmpVoicePage()
+{
+  AmpShapeCache &c = ampShapeCache;
+  const uint8_t shapeIdx = min(currentPatch.AmpEnvShape, (uint8_t)17);
+  const uint8_t velSens = min(currentPatch.VelocitySensitivity, (uint8_t)4);
+  if (!c.valid || c.shapeIdx != shapeIdx || c.velSens != velSens)
+  {
+    const int8_t shape = ENVSHAPE[shapeIdx];
+    const bool expo = shape >= -8 && shape <= 8;
+    for (uint8_t i = 0; i < AMPS_MINI_N; i++)
+    {
+      const float t = (float)i / (AMPS_MINI_N - 1);
+      c.att[i] = AMPS_MINI_BASE - (int16_t)lroundf(AMPS_MINI_H * envAttackLevel(t, shape));
+      c.dec[i] = AMPS_MINI_BASE - (int16_t)lroundf(AMPS_MINI_H * (expo ? expf(-3.0f * t) : 1.0f - t));
+    }
+    for (uint8_t i = 0; i < AMPS_VEL_N; i++)
+      c.vel[i] = AMPS_VEL_BASE - (int16_t)lroundf(30.0f * VELOCITY[velSens][i * 127 / (AMPS_VEL_N - 1)]);
+    c.shapeStr = String("ENV SHAPE  ") + EnvShapeStr[shapeIdx];
+    c.shapeStr.toUpperCase();
+    if (!expo)
+      c.shapeStr = "ENV SHAPE  LINEAR";
+    c.shapeIdx = shapeIdx;
+    c.velSens = velSens;
+    c.valid = true;
+  }
+
+  renderEditFrame("AMPLIFIER", 3, 2);
+  tft.drawFastVLine(160, 72, 111, UI_EDGE);
+  tft.drawFastHLine(12, 127, 297, UI_EDGE);
+
+  // Envelope shape (TL)
+  uiText(c.shapeStr, 16, 73, Arial_8_Bold, ENC_TL_COLOUR);
+  uiAreaFill(AMPS_ATT_X0, c.att, AMPS_MINI_N, AMPS_MINI_BASE, ENC_TL_TINT);
+  uiCurve(AMPS_ATT_X0, c.att, AMPS_MINI_N, ENC_TL_COLOUR, true);
+  uiAreaFill(AMPS_DEC_X0, c.dec, AMPS_MINI_N, AMPS_MINI_BASE, ENC_TL_TINT);
+  uiCurve(AMPS_DEC_X0, c.dec, AMPS_MINI_N, ENC_TL_COLOUR, true);
+
+  // TR is unused
+  tft.drawFastHLine(228, 101, 12, 0x3A09); // #3A424C
+
+  // Velocity to level (BL)
+  const int16_t w = uiText("VELOCITY", 16, 133, Arial_8_Bold, ENC_BL_COLOUR);
+  tft.drawFastHLine(16 + w + 4, 136, 9, ENC_BL_COLOUR);
+  tft.fillTriangle(16 + w + 13, 133, 16 + w + 16, 136, 16 + w + 13, 139, ENC_BL_COLOUR);
+  uiText("LEVEL", 16 + w + 20, 133, Arial_8_Bold, ENC_BL_COLOUR);
+  tft.drawFastVLine(AMPS_VEL_X0, AMPS_VEL_BASE - 32, 33, 0x3984); // #3A3020
+  tft.drawFastHLine(AMPS_VEL_X0, AMPS_VEL_BASE, AMPS_VEL_N, 0x3984);
+  uiCurve(AMPS_VEL_X0, c.vel, AMPS_VEL_N, ENC_BL_COLOUR, true);
+
+  // Voice mode (BR), in MonophonicStr order
+  uiText("VOICE MODE", 304, 133, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+  static const char *const MODES[5] = {"POLY", "LAST", "FIRST", "HIGH", "LOW"};
+  const uint8_t mono = min(currentPatch.MonophonicMode, (uint8_t)4);
+  // Two rows of chips, x 162..306
+  for (uint8_t i = 0; i < 5; i++)
+  {
+    const int16_t x = 162 + (i % 3) * 49, y = 144 + (i / 3) * 19;
+    if (i == mono)
+    {
+      tft.fillRoundRect(x, y, 46, 15, 2, ENC_BR_COLOUR);
+      uiText(MODES[i], x + 23, y + 4, Arial_8_Bold, ILI9341_BLACK, ALIGN_CENTRE);
+    }
+    else
+    {
+      tft.drawRoundRect(x, y, 46, 15, 2, 0x5AE0); // #5A5A00
+      uiText(MODES[i], x + 23, y + 4, Arial_8_Bold, 0x9CEB, ALIGN_CENTRE); // #9A9A5A
+    }
+  }
+
+  renderCorners();
+}
+
+// ---------- Glide page (Amp 3) ----------
+// A step from one note to the next in orange, gliding over a time that follows the glide
+// encoder (BL, with a bracket), in the glide shape (BR, also as a small yellow curve).
+
+#define GLIDE_X0 44
+#define GLIDE_N 251 // x 44..294
+#define GLIDE_START 124
+#define GLIDE_LOW 156
+#define GLIDE_HIGH 100
+
+struct GlideCache
+{
+  bool valid = false;
+  uint8_t glide = 0, shape = 0;
+  int16_t len = 0;
+  int16_t y[GLIDE_N];
+  int16_t mini[41];
+} glideCache;
+
+FLASHMEM void renderGlidePage()
+{
+  GlideCache &c = glideCache;
+  const uint8_t glide = currentPatch.Glide & 127;
+  const uint8_t shape = currentPatch.GlideShape ? 1 : 0;
+  if (!c.valid || c.glide != glide || c.shape != shape)
+  {
+    c.len = glide ? 4 + glide * 96 / 127 : 0;
+    for (int16_t i = 0; i < GLIDE_N; i++)
+    {
+      const int16_t x = GLIDE_X0 + i;
+      float p; // 0 at the first note, 1 at the second
+      if (x <= GLIDE_START)
+        p = 0.0f;
+      else if (x >= GLIDE_START + c.len)
+        p = 1.0f;
+      else
+      {
+        const float t = (float)(x - GLIDE_START) / c.len;
+        p = shape ? (1.0f - expf(-5.0f * t)) / (1.0f - expf(-5.0f)) : t;
+      }
+      c.y[i] = GLIDE_LOW - (int16_t)lroundf(p * (GLIDE_LOW - GLIDE_HIGH));
+    }
+    for (uint8_t i = 0; i < 41; i++)
+      c.mini[i] = 132 - (int16_t)lroundf(22.0f * (shape ? 1.0f - expf(-i / 10.0f) : i / 40.0f));
+    c.glide = glide;
+    c.shape = shape;
+    c.valid = true;
+  }
+
+  renderEditFrame("GLIDE", 3, 3);
+
+  // Notes
+  tft.drawFastHLine(18, GLIDE_LOW, 287, UI_GRID);
+  tft.drawFastHLine(18, GLIDE_HIGH, 287, UI_GRID);
+  uiText("C3", 18, GLIDE_LOW - 11, Arial_8_Bold, UI_DIM);
+  uiText("G3", 18, GLIDE_HIGH - 11, Arial_8_Bold, UI_DIM);
+  tft.fillRect(GLIDE_X0, GLIDE_LOW - 3, GLIDE_START - GLIDE_X0, 6, 0x2966);   // #2A2F36
+  tft.fillRect(GLIDE_START, GLIDE_HIGH - 3, 294 - GLIDE_START, 6, 0x2966);
+
+  // Glide (BL)
+  uiCurve(GLIDE_X0, c.y, GLIDE_N, ENC_BL_COLOUR, true);
+  if (c.len > 0)
+  {
+    tft.drawFastHLine(GLIDE_START, 168, c.len + 1, ENC_BL_COLOUR);
+    tft.drawFastVLine(GLIDE_START, 164, 9, ENC_BL_COLOUR);
+    tft.drawFastVLine(GLIDE_START + c.len, 164, 9, ENC_BL_COLOUR);
+    const String cap = "GLIDE " + encMap[ENC_BL].ValueStr;
+    tft.setFont(Arial_8_Bold);
+    const int16_t half = tft.strPixelLen(cap.c_str()) / 2;
+    uiText(cap, constrain((int16_t)(GLIDE_START + c.len / 2), (int16_t)(GLIDE_X0 + half), (int16_t)(304 - half)), 175, Arial_8_Bold,
+           ENC_BL_COLOUR, ALIGN_CENTRE);
+  }
+  else
+    uiText("GLIDE OFF", GLIDE_START, 175, Arial_8_Bold, UI_DIM, ALIGN_CENTRE);
+
+  // Shape (BR)
+  uiText(shape ? "SHAPE  EXPONENTIAL" : "SHAPE  LINEAR", 304, 71, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+  uiCurve(236, c.mini, 41, ENC_BR_COLOUR, true);
+
+  renderCorners();
+}
+
 #endif

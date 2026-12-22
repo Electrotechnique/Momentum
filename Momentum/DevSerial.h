@@ -86,6 +86,13 @@ FLASHMEM void serviceDevSerial()
     Serial.println("END");
     return;
   }
+  if (cmd == 'V')
+  {
+    // Encoder values and counters, TR BR TL BL
+    Serial.printf("VALUES %d %d %d %d COUNTERS %d %d %d %d\n", encMap[0].Value, encMap[1].Value, encMap[2].Value,
+                  encMap[3].Value, encMap[0].Counter, encMap[1].Counter, encMap[2].Counter, encMap[3].Counter);
+    return;
+  }
   if (cmd == 'X')
   {
     devExclusive = !devExclusive;

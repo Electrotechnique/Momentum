@@ -1075,13 +1075,12 @@ FLASHMEM void renderOscPage(size_t no)
     renderOscWavePage(no);
     return;
   case 3:
-    renderEditFrame("NOISE & UNISON", 4, no);
-    break;
+    renderNoiseUnisonPage();
+    return;
   case 4:
-    renderEditFrame("OSC EFFECTS", 4, no);
-    break;
+    renderOscFxPage();
+    return;
   }
-  renderCorners();
 }
 
 FLASHMEM void renderOscModPage(size_t no)
@@ -1124,12 +1123,11 @@ FLASHMEM void renderFilterModPage(size_t no)
 FLASHMEM void renderAmpPage(size_t no)
 {
   if (no == 1)
-  {
     renderEnvPage(true);
-    return;
-  }
-  renderEditFrame(no == 3 ? "GLIDE" : "AMPLIFIER", 3, no);
-  renderCorners();
+  else if (no == 2)
+    renderAmpVoicePage();
+  else
+    renderGlidePage();
 }
 
 FLASHMEM void renderFXPage(size_t no)
