@@ -1140,20 +1140,9 @@ FLASHMEM void renderOscModPage(size_t no)
 FLASHMEM void renderFilterPage(size_t no)
 {
   if (no == 2)
-  {
-    renderEditFrame("FILTER ENVELOPE", 2, no);
-    tft.setOrigin(-80, -55);
-    renderEnv(groupvec[activeGroupIndex]->getFilterAttack() * 0.0001f,
-              groupvec[activeGroupIndex]->getFilterDecay() * 0.0001f,
-              groupvec[activeGroupIndex]->getFilterSustain(),
-              groupvec[activeGroupIndex]->getFilterRelease() * 0.0001f,
-              ENVSHAPE[currentPatch.FilterEnvShape]);
-  }
+    renderEnvPage(false);
   else
-  {
-    renderEditFrame("FILTER", 2, no);
-  }
-  renderCorners();
+    renderFilterResponsePage();
 }
 
 FLASHMEM void renderFilterModPage(size_t no)
@@ -1164,16 +1153,12 @@ FLASHMEM void renderFilterModPage(size_t no)
 
 FLASHMEM void renderAmpPage(size_t no)
 {
-  renderEditFrame(no == 3 ? "GLIDE" : "AMPLIFIER", 3, no);
   if (no == 1)
   {
-    tft.setOrigin(-80, -55);
-    renderEnv(groupvec[activeGroupIndex]->getAmpAttack() * 0.0001f,
-              groupvec[activeGroupIndex]->getAmpDecay() * 0.0001f,
-              groupvec[activeGroupIndex]->getAmpSustain(),
-              groupvec[activeGroupIndex]->getAmpRelease() * 0.0001f,
-              ENVSHAPE[currentPatch.AmpEnvShape]);
+    renderEnvPage(true);
+    return;
   }
+  renderEditFrame(no == 3 ? "GLIDE" : "AMPLIFIER", 3, no);
   renderCorners();
 }
 
