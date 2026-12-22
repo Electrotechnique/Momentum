@@ -1095,7 +1095,6 @@ void setupDisplay()
   uiSetupFrameBuffer(); // Uncached frame buffer
   tft.useFrameBuffer(true);
   tft.setRotation(1);
-  uiSetupFrameClear(); // Template and DMA channel for clearing the redesigned pages
   // tft.invertDisplay(true);
   tft.setTextWrap(false);
   renderBootUpPage();

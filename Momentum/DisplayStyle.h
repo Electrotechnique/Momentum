@@ -631,21 +631,15 @@ FLASHMEM void uiClearFrameCpu()
   uiFill16(fb + (PANEL_Y + PANEL_H) * 320, 0, 320 * (240 - PANEL_Y - PANEL_H), UI_BG);
 }
 
-// Clearing by DMA: writing the whole frame takes ~270us of CPU, bound by RAM2's bus. A DMA
-// channel copies a template of the empty frame (background, panel, edge) instead, while the
-// display thread yields to the main loop. It moves 128 bytes a request, so the audio and SPI
-// DMA channels are served in between.
+// Frames are cleared by the CPU (~270us of CPU a frame, bound by RAM2's bus). Don't clear them
+// by a memory to memory DMA: a continuously triggered channel outranks the audio's DMA
+// channels, holds them off for the whole copy (~0.5ms) and the audio clicks.
 //
 // The frame buffer is five 32KB blocks of RAM2 (153.6KB used) that the MPU marks as not
-// cached, so the copy needs no cache maintenance (~120us a frame for the 4800 lines), and
-// cleaning it for the SPI DMA costs less.
+// cached, so cleaning it for the SPI DMA costs less.
 #define UI_FRAME_BYTES (320 * 240 * 2)
 #define UI_FRAME_BUFFER_BYTES (5 * 32768)
-#define UI_CLEAR_CHUNK 128
 DMAMEM static uint16_t uiFrameBuffer[UI_FRAME_BUFFER_BYTES / 2] __attribute__((aligned(32768)));
-DMAMEM static uint16_t uiFrameTemplate[320 * 240] __attribute__((aligned(32)));
-DMAChannel uiClearDma(false);
-bool uiClearDmaReady = false;
 
 // Once, before tft.useFrameBuffer(true): gives the display the uncached frame buffer
 FLASHMEM void uiSetupFrameBuffer()
@@ -676,70 +670,8 @@ FLASHMEM void uiSetupFrameBuffer()
   tft.setFrameBuffer(uiFrameBuffer);
 }
 
-// 32 zero bytes the DMA reads over and over to clear the frame to black
-DMAMEM static uint8_t uiZeroBurst[32] __attribute__((aligned(32)));
-
-// Once, after tft.setRotation(1): draws the template and sets up the channel
-FLASHMEM void uiSetupFrameClear()
-{
-  uint16_t *fb = tft.getFrameBuffer();
-  if (fb != uiFrameBuffer || tft.width() != 320)
-    return; // Clear with the CPU
-  tft.setFrameBuffer(uiFrameTemplate);
-  uiClearFrameCpu();
-  tft.drawRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_EDGE);
-  tft.setFrameBuffer(fb);
-  arm_dcache_flush(uiFrameTemplate, UI_FRAME_BYTES); // The DMA reads RAM, not the cache
-  memset(uiZeroBurst, 0, sizeof(uiZeroBurst));
-  arm_dcache_flush(uiZeroBurst, sizeof(uiZeroBurst));
-  uiClearDma.begin(true);
-  uiClearDma.TCD->SOFF = 32;
-  uiClearDma.TCD->DOFF = 32;
-  uiClearDma.TCD->ATTR = DMA_TCD_ATTR_SSIZE(5) | DMA_TCD_ATTR_DSIZE(5); // 32 byte bursts
-  uiClearDma.TCD->NBYTES_MLNO = UI_CLEAR_CHUNK;
-  uiClearDma.TCD->SLAST = 0;
-  uiClearDma.TCD->DLASTSGA = 0;
-  uiClearDma.disableOnCompletion();
-  uiClearDma.triggerContinuously();
-  uiClearDmaReady = true;
-}
-
-// Fills the frame buffer from src by DMA, yielding meanwhile: a whole frame from src, or the
-// same 32 bytes over and over if repeat. False if it couldn't (then clear with the CPU).
-FLASHMEM bool uiDmaFrame(const void *src, bool repeat)
-{
-  if (!uiClearDmaReady)
-    return false;
-  uiClearDma.TCD->SADDR = src;
-  uiClearDma.TCD->SOFF = repeat ? 0 : 32;
-  uiClearDma.TCD->DADDR = uiFrameBuffer;
-  uiClearDma.TCD->CITER_ELINKNO = UI_FRAME_BYTES / UI_CLEAR_CHUNK;
-  uiClearDma.TCD->BITER_ELINKNO = UI_FRAME_BYTES / UI_CLEAR_CHUNK;
-  uiClearDma.clearComplete();
-  uiClearDma.enable();
-  elapsedMicros waited;
-  while (!uiClearDma.complete())
-  {
-    if (waited > 3000)
-    {
-      uiClearDma.disable();
-      return false;
-    }
-    threads.yield();
-  }
-  uiClearDma.clearComplete();
-  return true;
-}
-
-// Copies the template (black, with an empty panel) into the frame buffer
-FLASHMEM bool uiClearFrameDma() { return uiDmaFrame(uiFrameTemplate, false); }
-
 // Clears the whole frame to black
-FLASHMEM void uiClearBlack()
-{
-  if (!uiDmaFrame(uiZeroBurst, true))
-    uiFill16(tft.getFrameBuffer(), 0, 320 * 240, UI_BG);
-}
+FLASHMEM void uiClearBlack() { uiFill16(tft.getFrameBuffer(), 0, 320 * 240, UI_BG); }
 
 // A filled rounded rect: the library draws the two rounded ends, the middle rows are written
 // a row at a time
@@ -755,12 +687,9 @@ FLASHMEM void uiFillRoundRect5(int16_t x, int16_t y, int16_t w, int16_t h, uint1
 // Clears the screen and draws the header band and an empty panel
 FLASHMEM void renderEditFrame(const char *title, uint8_t pages, uint8_t current, bool perf = false)
 {
-  const bool copied = uiClearFrameDma();
-  if (!copied)
-    uiClearFrameCpu();
+  uiClearFrameCpu();
   renderHeader(title, pages, current, perf);
-  if (!copied)
-    tft.drawRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_EDGE);
+  tft.drawRoundRect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, UI_EDGE);
 }
 
 // ---------- Oscillator 1 / 2 page ----------
