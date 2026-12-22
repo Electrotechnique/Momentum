@@ -38,16 +38,9 @@
 #define FILTER_ENV 3
 #define AMP_ENV 4
 
-const uint8_t patternSpacerArray[64] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6};
-const uint8_t barSpacerArray[64] = {0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15};
-const uint8_t noteArray[12 * 4] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
-
 // https://trolsoft.ru/en/articles/rgb565-color-picker
 #define ILI9341_LIGHTBLUE 0x853E
-#define ILI9341_DARKRED 0x6000
 #define ILI9341_MIDGREY 0xB576
-#define ILI9341_DARKERGREY 0x31A6
-#define ILI9341_DARKYELLOW 0xA540
 
 ILI9341_t3n tft = ILI9341_t3n(cs, dc, rst, mosi, sclk, miso);
 
@@ -58,18 +51,6 @@ String currentPgmNum = "";
 String currentPatchName = ""; // TODO move to parameters
 String newPatchName = "";
 uint32_t paramType = 0;
-
-uint32_t peakCount = 0;
-uint16_t prevLen = 0;
-
-size_t max_rows = 3;
-size_t x_step = 10;
-size_t y_step = 10;
-size_t x_end = 175;
-size_t x_start = x_end - (x_step * ceil(global.maxVoices() / float(max_rows))) + x_step;
-size_t y_start = 57;
-size_t y_end = 77;
-size_t idx = 0;
 
 int16_t xt = 0;
 int16_t yt = 0;
@@ -102,76 +83,6 @@ void startTimer()
   timer = millis();
 }
 
-void renderKeyboard(uint8_t octave)
-{
-  uint8_t offset[5] = {9, 8, 11, 9, 8}; //+ is up
-  int offcount = 0;
-  uint8_t oct_count = 0;
-  int ypos = 217;
-
-  // uint8_t patternspacer = 0;
-  // uint8_t barspacer = 0;
-  uint8_t CHAR_height = 12;
-  tft.setTextColor(ILI9341_DARKYELLOW);
-  tft.setFont(Arial_11_Bold);
-  // draw piano keys
-  for (uint8_t y = 0; y < 14; y++)
-  {
-    tft.fillRect(0, ypos - CHAR_height - (y * 14), 30, 13, ILI9341_WHITE); // pianoroll white key
-    if (y == 0 || y == 7 || y == 14)
-    {
-      tft.setCursor(10, ypos - 11 - (y * 14));
-      tft.print("C");
-      tft.print(octave - 1 + oct_count);
-      oct_count++;
-    }
-  }
-  for (uint8_t y = 0; y < 23; y++)
-  {
-    if (noteArray[y] == 1)
-    {
-      tft.fillRect(0, ypos - (y * 8) - offset[offcount], 12, 8, ILI9341_BLACK); // BLACK key
-      offcount++;
-      if (offcount == 5)
-        offcount = 0;
-    }
-  }
-  // draw grid
-  for (uint8_t y = 0; y < 24; y++)
-  {
-    for (uint8_t x = 0; x < 64; x++)
-    {
-      if (x < currentSequence.length)
-      {
-        uint16_t colour = ILI9341_DARKGREY;
-        if (noteArray[y] == 0)
-        {
-          colour = ILI9341_MIDGREY;
-        }
-        if (currentSequence.Notes[x] == (octave - 1 + oct_count) * 12 + y)
-        {
-          colour = ILI9341_WHITE;
-        }
-        if (currentSeqNote == (octave - 1 + oct_count) * 12 + y && currentSeqPosition == x)
-        {
-          colour = ILI9341_YELLOW;
-        }
-        tft.fillRect(37 + patternSpacerArray[x] + barSpacerArray[x] + x * 4, ypos + 3 - CHAR_height - (y * 8), 3, 6, colour); // GRID white key
-      }
-      else
-      {
-        tft.fillRect(37 + patternSpacerArray[x] + barSpacerArray[x] + x * 4, ypos + 3 - CHAR_height - (y * 8), 3, 6, ILI9341_DARKERGREY); // Unused keys
-      }
-    }
-  }
-  if (currentSequence.running)
-  {
-    tft.drawFastVLine(37 + patternSpacerArray[currentSequence.step] + barSpacerArray[currentSequence.step] +
-                          (currentSequence.step * 4),
-                      21, 197, ILI9341_ORANGE);
-  }
-}
-
 FLASHMEM void renderBootUpPage()
 {
   tft.fillScreen(ILI9341_BLACK);
@@ -192,240 +103,6 @@ FLASHMEM void renderBootUpPage()
   tft.setFont(Arial_16);
   tft.setCursor(140, 120);
   tft.println(VERSION);
-}
-
-FLASHMEM void renderMIDI()
-{
-  tft.setFont(Arial_12);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(ILI9341_LIGHTGREY);
-  tft.drawString(F("MIDI In: "), 40, 145);
-  tft.setTextColor(ILI9341_GREENYELLOW);
-  if (midiChannel == MIDI_CHANNEL_OMNI)
-  {
-    tft.print(F("All"));
-  }
-  else
-  {
-    tft.print(midiChannel);
-  }
-
-  tft.setTextColor(ILI9341_GREENYELLOW);
-  if (midiOutCh == 0)
-  {
-    tft.setTextColor(ILI9341_LIGHTGREY);
-    tft.print(F("  MIDI Out: "));
-    tft.setTextColor(ILI9341_GREENYELLOW);
-    tft.print(F("Off"));
-    return;
-  }
-
-  tft.setTextColor(ILI9341_LIGHTGREY);
-  switch (MIDIThru)
-  {
-  case midi::Thru::SameChannel:
-    tft.print(F("  MIDI Thru: "));
-    tft.setTextColor(ILI9341_GREENYELLOW);
-    tft.print(F("Same Ch "));
-    tft.print(midiChannel);
-    break;
-  case midi::Thru::DifferentChannel:
-    tft.print(F("  MIDI Thru: "));
-    tft.setTextColor(ILI9341_GREENYELLOW);
-    tft.print(F("Dif. Ch "));
-    tft.print(midiOutCh);
-    break;
-  case midi::Thru::Full:
-    tft.print(F("  MIDI Thru: "));
-    tft.setTextColor(ILI9341_GREENYELLOW);
-    tft.print(F("All"));
-    break;
-  default:
-    tft.setTextColor(ILI9341_LIGHTGREY);
-    tft.print(F("  MIDI Out: "));
-    tft.setTextColor(ILI9341_GREENYELLOW);
-    tft.print(midiOutCh);
-    break;
-  }
-}
-
-FLASHMEM void renderMidiClk()
-{
-  if (MIDIClkSignal)
-  {
-    tft.setTextColor(ILI9341_BLACK);
-    tft.setTextDatum(TC_DATUM);
-    tft.setFont(Arial_10_Bold);
-    tft.fillRect(94, 57, 30, 15, ILI9341_LIGHTGREY);
-    tft.drawString(F("CLK"), 109, 59);
-  }
-}
-
-FLASHMEM void renderKeyboardIndicator()
-{
-  if (keyboardActive)
-  {
-    tft.setTextColor(ILI9341_BLACK);
-    tft.setTextDatum(TC_DATUM);
-    tft.setFont(Arial_10_Bold);
-    tft.fillRect(204, 57, 30, 15, ILI9341_WHITE);
-    tft.drawString(F("KEY"), 219, 59);
-  }
-}
-
-FLASHMEM void renderArpIndicator()
-{
-  if (arpRunning)
-  {
-    tft.setTextColor(ILI9341_BLACK);
-    tft.setTextDatum(TC_DATUM);
-    tft.setFont(Arial_10_Bold);
-    tft.fillRect(94, 73, 30, 15, ILI9341_DARKGREEN);
-    tft.drawString(F("ARP"), 109, 76);
-  }
-}
-
-FLASHMEM void renderSeqIndicator()
-{
-  if (currentSequence.running)
-  {
-    tft.setTextColor(ILI9341_BLACK);
-    tft.setTextDatum(TC_DATUM);
-    tft.setFont(Arial_10_Bold);
-    tft.fillRect(94, 73, 30, 15, ILI9341_DARKYELLOW);
-    tft.drawString(F("SEQ"), 109, 76);
-  }
-}
-
-FLASHMEM void renderPerfIndicator()
-{
-  tft.setTextColor(ILI9341_BLACK);
-  tft.setTextDatum(TC_DATUM);
-  tft.setFont(Arial_10_Bold);
-  tft.fillRect(204, 73, 30, 15, ILI9341_PINK);
-  tft.drawString(F("PER"), 219, 76);
-}
-
-FLASHMEM void renderPageIndicator(uint8_t pages, uint8_t current)
-{
-  if (pages < 2)
-    return;
-  for (uint8_t i = 0; i < pages; i++)
-  {
-    if (i + 1 == current)
-    {
-      tft.fillRect(130 + (i * 23) - (pages * pages), 175, 20, 7, ILI9341_BLUE);
-    }
-    else
-    {
-      tft.drawRect(130 + (i * 23) - (pages * pages), 175, 20, 7, ILI9341_BLUE);
-    }
-  }
-}
-
-// Prints sysmbols for waveforms from custom font
-FLASHMEM void renderWaveformSymbol(uint8_t waveform)
-{
-
-  tft.setFont(&Momentum20pt7b);
-  tft.setTextSize(1);
-  tft.setCursor(6, 165);
-  switch (waveform)
-  {
-  case WAVEFORM_TRIANGLE_VARIABLE:
-    tft.println("A");
-    break;
-  case WAVEFORM_BANDLIMIT_PULSE:
-    tft.println("B");
-    break;
-  case WAVEFORM_BANDLIMIT_SAWTOOTH:
-  case WAVEFORM_SAWTOOTH:
-    tft.println("J");
-    break;
-  case WAVEFORM_BANDLIMIT_SQUARE:
-  case WAVEFORM_SQUARE:
-    tft.println("D");
-    break;
-  case WAVEFORM_TRIANGLE:
-    tft.println("E");
-    break;
-  case WAVEFORM_SAMPLE_HOLD:
-    tft.println("F");
-    break;
-  case WAVEFORM_PARABOLIC:
-    tft.println("G");
-    break;
-  case WAVEFORM_HARMONIC:
-    tft.println("H");
-    break;
-  case WAVEFORM_SINE:
-    tft.println("I");
-    break;
-  case WAVEFORM_BANDLIMIT_SAWTOOTH_REVERSE:
-  case WAVEFORM_SAWTOOTH_REVERSE:
-    tft.println("C");
-    break;
-  }
-}
-
-FLASHMEM void renderPeak()
-{
-  // vuMeter = true;
-  if (vuMeter && global.peak.available())
-  {
-    uint16_t len = 0;
-    if (peakCount > 1)
-    {
-      len = (int)(global.peak.read() * 200.0f);
-      prevLen = len;
-      peakCount = 0;
-    }
-    else
-    {
-      len = prevLen;
-      peakCount++;
-    }
-    tft.drawFastVLine(314, 200 - len, len, len > 180 ? ILI9341_RED : ILI9341_WHITE);
-    tft.drawFastVLine(315, 200 - len, len, len > 180 ? ILI9341_RED : ILI9341_WHITE);
-    tft.drawFastVLine(316, 200 - len, len, len > 180 ? ILI9341_RED : ILI9341_WHITE);
-  }
-}
-
-FLASHMEM void renderVoiceGrid()
-{
-  size_t fillColour[global.maxVoices()] = {};
-  size_t borderColour[global.maxVoices()] = {};
-  // Select colours based on voice state.
-  size_t i = 0;
-  for (size_t group = 0; group < groupvec.size(); group++)
-  {
-    for (size_t voice = 0; voice < groupvec[group]->size(); voice++)
-    {
-      borderColour[i] = group + 1;
-      if ((*groupvec[group])[voice]->on())
-        fillColour[i] = (*groupvec[group])[voice]->noteId() + 1;
-      else
-        fillColour[i] = 0;
-      i++;
-    }
-  }
-
-  // Draw rectangles to represent each voice.
-  idx = 0;
-  for (size_t y = y_start; y <= y_end; y += y_step)
-  {
-    for (size_t x = x_start; x <= x_end; x += x_step)
-    {
-      // Always draw border to indicate timbre.
-      tft.fillRect(x, y, 8, 8, colourPriority[fillColour[idx]]);
-      tft.drawRect(x, y, 8, 8, colourPriority[borderColour[idx]]);
-      idx++;
-      if (idx >= global.maxVoices())
-      {
-        break;
-      }
-    }
-  }
 }
 
 FLASHMEM void setPatchNoAndNameForDisp(String number, String patchName)
@@ -596,36 +273,6 @@ void renderCharacterChooser()
   }
 }
 
-FLASHMEM void renderBankList()
-{
-  // Bank list - 8 banks
-  tft.setFont(Arial_12_Bold);
-  tft.setTextColor(ILI9341_RED);
-  for (size_t i = 0; i < 8; i++)
-  {
-    String bankStr;
-    if (bankNames[i].length() > 9)
-    {
-      bankStr = bankNames[i].substring(0, 8) + String("..");
-    }
-    else
-    {
-      bankStr = bankNames[i];
-    }
-    if (tempBankIndex == i)
-    {
-      tft.setTextColor(ILI9341_BLACK);
-      tft.getTextBounds(bankStr, 2, 57 + (20 * i), &xt, &yt, &wt, &ht);
-      tft.fillRect(0, yt - 1, wt + 2, ht + 2, ILI9341_ORANGE);
-    }
-    else
-    {
-      tft.setTextColor(ILI9341_RED);
-    }
-    tft.drawString(bankStr, 2, 57 + (20 * i));
-  }
-}
-
 FLASHMEM void renderCurrentParameterOverlay()
 {
   uiFillRoundRect5(40, 30, 230, 150, UI_PANEL);
@@ -665,72 +312,6 @@ FLASHMEM void renderCharactersInd(uint8_t currentlength, uint8_t maxlength)
   tft.setFont(Arial_13);
   tft.setTextColor(encTriColour[ENC_BL]);
   tft.drawString(String(currentlength) + "/" + String(maxlength), 110, 225);
-}
-
-FLASHMEM void renderPatchNameAndBank()
-{
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TL_DATUM);
-  switch (currentPatchIndex)
-  {
-  case 0 ... 8:
-    tft.drawString("00" + String(currentPatchIndex + 1), 45, 94);
-    break;
-  case 9 ... 98:
-    tft.drawString("0" + String(currentPatchIndex + 1), 45, 94);
-    break;
-  default:
-    tft.drawString(String(currentPatchIndex + 1), 45, 94);
-  }
-  currentPatchName.length() > 12
-      ? tft.setFont(Arial_12)
-      : tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.drawString(currentPatchName, 45, 120);
-  tft.setTextColor(ILI9341_ORANGE);
-  tft.setTextDatum(TL_DATUM);
-  tft.setFont(Arial_16);
-  if (cardStatus)
-  {
-    tft.drawString(bankNames[currentBankIndex], 90, 94);
-  }
-  else
-  {
-    tft.drawString(F("NO SD CARD"), 90, 94);
-  }
-}
-
-FLASHMEM void renderSeqTempo()
-{
-  tft.setFont(Arial_13);
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setTextDatum(TL_DATUM);
-  tft.drawString(encMap[ENC_TL].ValueStr, 80, 5); // Tempo is TL
-}
-
-FLASHMEM void renderSeqLength()
-{
-  tft.setFont(Arial_13);
-  tft.setTextColor(ILI9341_LIGHTBLUE);
-  tft.setTextDatum(TR_DATUM);
-  tft.drawString(SEQPOSSTR[currentSequence.length - 1] + "-" + String(currentSequence.length), 242, 5);
-}
-
-FLASHMEM void renderSeqNote()
-{
-  tft.setFont(Arial_13);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(BR_DATUM);
-  tft.drawString(NOTENAME[currentSeqNote], 250, 225);
-}
-
-FLASHMEM void renderSeqPosition()
-{
-  tft.setFont(Arial_13);
-  tft.setTextColor(ILI9341_ORANGE);
-  tft.setTextDatum(BL_DATUM);
-  tft.drawString(SEQPOSSTR[currentSeqPosition] + "-" + String(currentSeqPosition + 1), 85, 225);
 }
 
 FLASHMEM void renderDeletePatchPage()
@@ -992,18 +573,6 @@ FLASHMEM void renderFXPage(size_t no)
     renderReverbPage();
 }
 
-FLASHMEM void renderSeqRecIndicator()
-{
-  if (currentSequence.recording)
-  {
-    tft.setTextColor(ILI9341_BLACK);
-    tft.setTextDatum(TC_DATUM);
-    tft.setFont(Arial_10_Bold);
-    tft.fillRect(142, 3, 30, 15, ILI9341_RED);
-    tft.drawString(F("REC"), 157, 5);
-  }
-}
-
 FLASHMEM void renderSequencerEditPage()
 {
   renderSequencerEditScreen();
@@ -1037,21 +606,6 @@ FLASHMEM void renderArpPage(uint8_t no)
 FLASHMEM void renderMainPage()
 {
   renderMainScreen();
-}
-
-FLASHMEM void renderPerformanceName()
-{
-  tft.setFont(Arial_12);
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextColor(ILI9341_RED);
-  tft.drawString(currentPerformance.performanceName, 160, 110);
-
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(ILI9341_DARKYELLOW);
-  // THIS ASSUMES JUST ONE PATCH - MULTITIMBRALITY NOT YET SUPPORTED
-  tft.drawString(bankNames[currentPerformance.patches[0].bankIndex], 80, 130);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.drawString(currentPerformance.patches[0].patchName, 80, 150);
 }
 
 FLASHMEM void renderPerformancePage()

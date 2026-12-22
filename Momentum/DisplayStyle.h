@@ -2596,7 +2596,7 @@ FLASHMEM int16_t uiMainChip(int16_t x, int16_t y, int16_t h, const char *s, bool
   return w;
 }
 
-// "MIDI IN ALL  OUT 1", as renderMIDI() words it
+// "MIDI IN ALL  OUT 1", worded as the old main page showed it
 FLASHMEM void uiMidiCaption(char *buf, size_t n)
 {
   char in[8];
@@ -2624,8 +2624,8 @@ FLASHMEM void uiMidiCaption(char *buf, size_t n)
     }
 }
 
-// 18 segment peak meter, 6x5 segments on a 7 px pitch, the lowest at yBottom. Read as
-// renderPeak() reads it (the peak over three frames).
+// 18 segment peak meter, 6x5 segments on a 7 px pitch, the lowest at yBottom. Read as the
+// old meter read it (the peak over three frames).
 FLASHMEM void renderPeakMeter(int16_t x, int16_t yBottom)
 {
   static uint8_t lit = 0, count = 0;
@@ -2708,9 +2708,9 @@ FLASHMEM void renderMainScreen()
   }
 
   // Patch block: bank, number and name, the name on the number's baseline
-  const int16_t bankY = kbd ? 66 : uiScopeOn ? 41 : 47;
-  const int16_t numY = kbd ? 77 : uiScopeOn ? 58 : 66;
-  const ILI9341_t3_font_t &numFont = kbd ? Arial_24_Bold : Arial_28_Bold;
+  const int16_t bankY = kbd ? 64 : uiScopeOn ? 41 : 47;
+  const int16_t numY = kbd ? 74 : uiScopeOn ? 58 : 66;
+  const ILI9341_t3_font_t &numFont = Arial_28_Bold; // one size, so only one large font is held in RAM
   String bank = cardStatus ? bankNames[currentBankIndex] : String("NO SD CARD");
   bank.toUpperCase();
   uiSpacedText(bank.c_str(), 20, bankY, Arial_8_Bold, ENC_BL_COLOUR, 2);
