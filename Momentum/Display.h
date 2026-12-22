@@ -82,6 +82,8 @@ const uint32_t encTriColour[4] = {ILI9341_LIGHTBLUE, ILI9341_YELLOW, ILI9341_WHI
 unsigned long timer = 0;
 boolean updateDisplay = true;
 
+#include "DisplayStyle.h" // Colours, corners, header band and panel for the redesigned pages
+
 // SD card firmware update (FirmwareUpdate.h)
 String fwFileName = "";         // firmware file on the SD card
 String fwRenamedTo = "";        // what a faulty file was renamed to
@@ -363,91 +365,6 @@ FLASHMEM void renderWaveformSymbol(uint8_t waveform)
   case WAVEFORM_SAWTOOTH_REVERSE:
     tft.println("C");
     break;
-  }
-}
-
-FLASHMEM void renderCorners()
-{
-  // ENC_TL
-  if (encMap[ENC_TL].active)
-  {
-    tft.fillTriangle(0, 0, 0, 14, 14, 0, encTriColour[ENC_TL]);
-    // if (encMap[ENC_TL].Push)
-    // {
-    //   tft.fillTriangle(2, 2, 2, 10, 10, 2, ILI9341_BLACK);
-    // }
-    tft.setTextColor(encTriColour[ENC_TL]);
-    tft.setTextDatum(TL_DATUM);
-    tft.setFont(Arial_13);
-    tft.drawString(encMap[ENC_TL].ParameterStr, 14, 4);
-    if (encMap[ENC_TL].ShowValue)
-    {
-      tft.setFont(Arial_16);
-      tft.drawString(encMap[ENC_TL].ValueStr, 4, 27);
-    }
-  }
-  // ENC_TR
-  if (encMap[ENC_TR].active)
-  {
-    tft.fillTriangle(305, 0, 319, 0, 319, 14, encTriColour[ENC_TR]);
-    // if (encMap[ENC_TR].Push)
-    // {
-    //   tft.fillTriangle(309, 2, 317, 2, 317, 10, ILI9341_BLACK);
-    // }
-    tft.setTextColor(encTriColour[ENC_TR]);
-    tft.setTextDatum(TR_DATUM);
-    tft.setFont(Arial_13);
-    tft.drawString(encMap[ENC_TR].ParameterStr, 303, 4);
-    if (encMap[ENC_TR].ShowValue)
-    {
-      tft.setFont(Arial_16);
-      tft.drawString(encMap[ENC_TR].ValueStr, 310, 27);
-    }
-  }
-  // ENC_BR
-  if (encMap[ENC_BR].active)
-  {
-    tft.fillTriangle(305, 239, 319, 239, 319, 225, encTriColour[ENC_BR]);
-    // if (encMap[ENC_BR].Push)
-    // {
-    //   tft.fillTriangle(309, 237, 317, 237, 317, 229, ILI9341_BLACK);
-    // }
-    tft.setTextDatum(BR_DATUM);
-    tft.setTextColor(encTriColour[ENC_BR]);
-    tft.setFont(Arial_13);
-    tft.drawString(encMap[ENC_BR].ParameterStr, 303, 225);
-    if (encMap[ENC_BR].ShowValue)
-    {
-      tft.setFont(Arial_16);
-      tft.drawString(encMap[ENC_BR].ValueStr, 310, 196);
-    }
-  }
-
-  // ENC_BL
-  if (encMap[ENC_BL].active)
-  {
-    tft.fillTriangle(0, 225, 0, 239, 14, 239, encTriColour[ENC_BL]);
-    // if (encMap[ENC_BL].Push)
-    // {
-    //   tft.fillTriangle(2, 229, 2, 237, 10, 237, ILI9341_BLACK);
-    // }
-    tft.setTextDatum(BL_DATUM);
-    tft.setTextColor(encTriColour[ENC_BL]);
-    tft.setFont(Arial_13);
-    tft.drawString(encMap[ENC_BL].ParameterStr, 15, 225);
-    if (encMap[ENC_BL].ShowValue)
-    {
-      tft.setFont(Arial_16);
-      tft.drawString(encMap[ENC_BL].ValueStr, 4, 196);
-      if (encMap[ENC_BL].Parameter == CCoscwaveformA || encMap[ENC_BL].Parameter == CCoscwaveformB)
-      {
-        renderWaveformSymbol(encMap[ENC_BL].Parameter == CCoscwaveformA ? getWaveformA(encMap[ENC_BL].Value) : getWaveformB(encMap[ENC_BL].Value));
-      }
-      else if (encMap[ENC_BL].Parameter == CCoscLfoWaveform || encMap[ENC_BL].Parameter == CCfilterlfowaveform)
-      {
-        renderWaveformSymbol(getLFOWaveform(encMap[ENC_BL].Value));
-      }
-    }
   }
 }
 
@@ -1151,58 +1068,46 @@ FLASHMEM void renderPatchRecallPage()
 
 FLASHMEM void renderOscPage(size_t no)
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_BLUE);
-  tft.setTextDatum(TC_DATUM);
   switch (no)
   {
   case 1:
   case 2:
-    tft.drawString("Oscillator " + String(no), 160, 150);
-    break;
+    renderOscWavePage(no);
+    return;
   case 3:
-    tft.drawString("Noise & Unison", 160, 150);
+    renderEditFrame("NOISE & UNISON", 4, no);
     break;
   case 4:
-    tft.drawString("Oscillator Effects", 160, 150);
+    renderEditFrame("OSC EFFECTS", 4, no);
     break;
   }
-  renderVoiceGrid();
-  renderArpIndicator();
-  if (!arpRunning)
-    renderSeqIndicator();
-  renderMidiClk();
-  renderKeyboardIndicator();
-  renderPageIndicator(4, no);
   renderCorners();
 }
 
+// Until these pages get their new panel pictures, the existing graphics are drawn inside the panel
 FLASHMEM void renderOscModPage(size_t no)
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_BLUE);
-  tft.setTextDatum(TC_DATUM);
   switch (no)
   {
   case 1:
-    tft.drawString("Osc 1 PWM", 160, 150);
+    renderEditFrame("OSC 1 PWM", 4, no);
+    tft.setTextColor(ENC_BL_COLOUR);
     renderWaveformSymbol(groupvec[activeGroupIndex]->getWaveformA());
     break;
   case 2:
-    tft.drawString("Osc 2 PWM", 160, 150);
+    renderEditFrame("OSC 2 PWM", 4, no);
+    tft.setTextColor(ENC_BL_COLOUR);
     renderWaveformSymbol(groupvec[activeGroupIndex]->getWaveformB());
     break;
   case 3:
-    tft.drawString("Osc Pitch", 160, 150);
+    renderEditFrame("PITCH LFO", 4, no);
+    tft.setTextColor(ENC_BL_COLOUR);
     renderWaveformSymbol(groupvec[activeGroupIndex]->getPitchLfoWaveform());
     break;
   case 4:
-    tft.drawString("Osc Pitch", 160, 150);
+    renderEditFrame("OSC PITCH", 4, no);
     break;
   }
-  renderPageIndicator(4, no);
   if (no == 1 && currentPatch.PWMSourceA == PWMSOURCEMANUAL)
   {
     if (groupvec[activeGroupIndex]->getWaveformA() == WAVEFORM_BANDLIMIT_PULSE)
@@ -1229,25 +1134,14 @@ FLASHMEM void renderOscModPage(size_t no)
       renderVarTriangle(groupvec[activeGroupIndex]->getPwB());
     }
   }
-  renderVoiceGrid();
-  renderArpIndicator();
-  if (!arpRunning)
-    renderSeqIndicator();
-  renderMidiClk();
-  renderKeyboardIndicator();
   renderCorners();
 }
 
 FLASHMEM void renderFilterPage(size_t no)
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_BLUE);
-  tft.setTextDatum(TC_DATUM);
-  renderPageIndicator(2, no);
   if (no == 2)
   {
-    tft.drawString("Filter Envelope", 160, 150);
+    renderEditFrame("FILTER ENVELOPE", 2, no);
     tft.setOrigin(-80, -55);
     renderEnv(groupvec[activeGroupIndex]->getFilterAttack() * 0.0001f,
               groupvec[activeGroupIndex]->getFilterDecay() * 0.0001f,
@@ -1257,49 +1151,20 @@ FLASHMEM void renderFilterPage(size_t no)
   }
   else
   {
-    tft.drawString("Filter", 160, 150);
+    renderEditFrame("FILTER", 2, no);
   }
-  renderVoiceGrid();
-  renderArpIndicator();
-  if (!arpRunning)
-    renderSeqIndicator();
-  renderMidiClk();
-  renderKeyboardIndicator();
   renderCorners();
 }
 
 FLASHMEM void renderFilterModPage(size_t no)
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_BLUE);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Filter Modulation", 160, 150);
-  renderPageIndicator(3, no);
-  renderVoiceGrid();
-  renderArpIndicator();
-  if (!arpRunning)
-    renderSeqIndicator();
-  renderMidiClk();
-  renderKeyboardIndicator();
+  renderEditFrame(no == 3 ? "FILTER MOD" : "FILTER LFO", 3, no);
   renderCorners();
 }
 
 FLASHMEM void renderAmpPage(size_t no)
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_BLUE);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Amplifier", 160, 150);
-  renderPageIndicator(3, no);
-  renderVoiceGrid();
-  renderArpIndicator();
-  if (!arpRunning)
-    renderSeqIndicator();
-  renderMidiClk();
-  renderKeyboardIndicator();
-  renderCorners();
+  renderEditFrame(no == 3 ? "GLIDE" : "AMPLIFIER", 3, no);
   if (no == 1)
   {
     tft.setOrigin(-80, -55);
@@ -1309,30 +1174,12 @@ FLASHMEM void renderAmpPage(size_t no)
               groupvec[activeGroupIndex]->getAmpRelease() * 0.0001f,
               ENVSHAPE[currentPatch.AmpEnvShape]);
   }
+  renderCorners();
 }
 
 FLASHMEM void renderFXPage(size_t no)
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_BLUE);
-  tft.setTextDatum(TC_DATUM);
-  switch (no)
-  {
-  case 1:
-    tft.drawString("FX - Stereo Ensemble", 160, 150);
-    break;
-  case 2:
-    tft.drawString("FX - Reverb", 160, 150);
-    break;
-  }
-  renderPageIndicator(2, no);
-  renderVoiceGrid();
-  renderArpIndicator();
-  if (!arpRunning)
-    renderSeqIndicator();
-  renderMidiClk();
-  renderKeyboardIndicator();
+  renderEditFrame(no == 1 ? "ENSEMBLE" : "REVERB", 2, no);
   renderCorners();
 }
 
@@ -1820,6 +1667,27 @@ FLASHMEM void enableScope(boolean enable)
   enable ? global.scope.ScreenSetup(&tft) : global.scope.ScreenSetup(NULL);
 }
 
+#ifdef MOMENTUM_DEV_SERIAL
+// Development build only: time to draw each frame into the frame buffer, and the scope
+// (printed and reset by 'T' over USB serial, see DevSerial.h)
+struct DevTiming
+{
+  uint32_t min = UINT32_MAX, max = 0, sum = 0, count = 0;
+  void add(uint32_t us)
+  {
+    if (us < min)
+      min = us;
+    if (us > max)
+      max = us;
+    sum += us;
+    count++;
+  }
+} devRender, devScope;
+void devRecordRender(uint32_t us) { devRender.add(us); }
+void devRecordScope(uint32_t us) { devScope.add(us); }
+bool devExclusive = false; // 'X': stop the thread scheduler while a frame is drawn, to time the drawing alone
+#endif
+
 // Send the frame buffer to the display using DMA so the CPU is free during the
 // SPI transfer (~18ms for a full 320x240 frame). Falls back to a blocking update.
 // Period in samples of the lowest held note's audible oscillator, 0 if no notes are held.
@@ -1854,8 +1722,14 @@ void updateScreenDMA(bool showScope = false)
 {
   if (showScope)
   {
+#ifdef MOMENTUM_DEV_SERIAL
+    const uint32_t scopeStart = micros();
+#endif
     global.scope.setPeriod(scopePeriodSamples());
     global.scope.Display(); // Draws only if the scope is enabled
+#ifdef MOMENTUM_DEV_SERIAL
+    devRecordScope(micros() - scopeStart);
+#endif
   }
   if (tft.updateScreenAsync(false))
   {
@@ -1892,6 +1766,10 @@ void displayThread()
     // Render into the frame buffer while holding the lock, so the main loop can't change
     // the Strings, encoder map and lists being drawn. The SPI transfer below runs without it.
     displayLock.lock();
+#ifdef MOMENTUM_DEV_SERIAL
+    const int devSchedulerState = devExclusive ? threads.stop() : 0; // Times the drawing alone
+    const uint32_t renderStart = micros();
+#endif
     if ((millis() - timer) > DISPLAYTIMEOUT)
     {
       switch (state)
@@ -2061,6 +1939,11 @@ void displayThread()
     {
       renderCurrentParameterOverlay();
     }
+#ifdef MOMENTUM_DEV_SERIAL
+    devRecordRender(micros() - renderStart);
+    if (devExclusive)
+      threads.start(devSchedulerState);
+#endif
     displayLock.unlock();
     updateScreenDMA(showScope);
     if (pauseMs)
