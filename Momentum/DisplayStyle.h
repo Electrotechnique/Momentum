@@ -2740,4 +2740,146 @@ FLASHMEM void renderMainScreen()
   renderCorners();
 }
 
+// ---------- Lists: patch list, settings, recall pages ----------
+// A title in caps at the top, rows of 10 px text, the current row highlighted, and a scroll
+// bar on the right. The corners are drawn as usual.
+
+FLASHMEM void uiListTitle(const char *title)
+{
+  uiSpacedText(title, 160 - uiSpacedWidth(title, Arial_8_Bold, 1) / 2, 12, Arial_8_Bold, UI_TITLE, 1);
+}
+
+// s, cut with ".." to fit in w pixels
+FLASHMEM const char *uiFitText(char *buf, size_t n, const char *s, const ILI9341_t3_font_t &font, int16_t w)
+{
+  strlcpy(buf, s, n);
+  size_t len = strlen(buf);
+  while (len > 0 && buf[len - 1] == ' ') // names can be padded with spaces
+    buf[--len] = 0;
+  if (uiTextWidth(buf, font) <= w)
+    return buf;
+  while (len > 0)
+  {
+    buf[--len] = 0;
+    if (len + 3 > n)
+      continue;
+    buf[len] = '.';
+    buf[len + 1] = '.';
+    buf[len + 2] = 0;
+    if (uiTextWidth(buf, font) <= w)
+      return buf;
+    buf[len] = 0;
+  }
+  return buf;
+}
+
+// Scroll bar: a track with a thumb for the page shown
+FLASHMEM void uiScrollBar(int16_t x, int16_t y, int16_t h, int16_t thumb, size_t page, size_t pages, uint16_t colour)
+{
+  uiFillRect(x, y, 3, h, UI_TRACK);
+  const int16_t ty = pages > 1 ? y + (int16_t)((h - thumb) * min(page, pages - 1) / (pages - 1)) : y;
+  uiFillRect(x, ty, 3, thumb, colour);
+}
+
+// Bank list (left, the bank being browsed in orange) and the bank's patches, 8 a page (the
+// current one in yellow). Recall Patch and the performance's Choose Patch.
+FLASHMEM void renderPatchListScreen(const char *title)
+{
+  uiClearBlack();
+  uiListTitle(title);
+  char buf[48], num[8];
+  for (uint8_t i = 0; i < 8; i++)
+  {
+    const int16_t y = 32 + i * 17;
+    const bool on = tempBankIndex == i;
+    const ILI9341_t3_font_t &f = on ? Arial_10_Bold : Arial_10;
+    if (on)
+      tft.fillRoundRect(6, y, 78, 15, 2, ENC_BL_COLOUR);
+    uiText(uiFitText(buf, sizeof(buf), bankNames[i].c_str(), f, 68), 11, y + 3, f, on ? ILI9341_BLACK : 0xA3C6); // #A07A30
+  }
+  tft.drawFastVLine(90, 32, 137, UI_EDGE);
+
+  const size_t total = patches.size();
+  const size_t page = (size_t)currentPatchIndex / 8;
+  for (uint8_t i = 0; i < 8; i++)
+  {
+    const size_t idx = page * 8 + i;
+    if (idx >= total)
+      break;
+    const int16_t y = 32 + i * 17;
+    const bool on = idx == (size_t)currentPatchIndex;
+    const ILI9341_t3_font_t &f = on ? Arial_10_Bold : Arial_10;
+    const uint16_t c = on ? ILI9341_BLACK : 0xBDEB; // #BFBF5A
+    if (on)
+      tft.fillRoundRect(98, y, 200, 15, 2, ENC_BR_COLOUR);
+    snprintf(num, sizeof(num), "%03u", (unsigned)(idx + 1));
+    uiText(num, 104, y + 3, f, c);
+    uiText(uiFitText(buf, sizeof(buf), patches[idx].patchName.c_str(), f, 158), 134, y + 3, f, c);
+  }
+  uiScrollBar(306, 32, 134, 10, page, (total + 7) / 8, ENC_BR_COLOUR);
+  renderCorners();
+}
+
+// Global settings: option names on the left, values in yellow on the right, the current one
+// in orange (with the value being chosen). The other values are read when the option changes
+// and about once a second, not every frame.
+FLASHMEM void renderSettingsScreen()
+{
+  static int cachedSel = -1;
+  static uint8_t frames = 0;
+  static const char *values[24];
+  uiClearBlack();
+  uiListTitle("GLOBAL SETTINGS");
+  const int n = min(settings::getSettingsOptionsSize(), 24);
+  const int sel = settings::current_index();
+  if (sel != cachedSel || ++frames >= 25)
+  {
+    for (int i = 0; i < n; i++)
+      values[i] = settings::option_value(i);
+    cachedSel = sel;
+    frames = 0;
+  }
+  const int first = sel - sel % 7;
+  for (int r = 0; r < 7 && first + r < n; r++)
+  {
+    const int i = first + r;
+    const int16_t y = 34 + r * 21;
+    const bool on = i == sel;
+    const ILI9341_t3_font_t &f = on ? Arial_10_Bold : Arial_10;
+    if (on)
+      tft.fillRoundRect(20, y, 280, 18, 2, ENC_BL_COLOUR);
+    uiText(settings::option_name(i), 28, y + 4, f, on ? ILI9341_BLACK : 0xAD97); // #A9B2BC
+    uiText(on ? settings::current_setting_value() : values[i], 292, y + 4, f, on ? ILI9341_BLACK : ENC_BR_COLOUR, ALIGN_RIGHT);
+  }
+  if (n > 7)
+    uiScrollBar(306, 34, 144, 12, sel / 7, (n + 6) / 7, ENC_BL_COLOUR);
+  renderCorners();
+}
+
+// Recall Sequence / Recall Performance: "NNN  Name", 8 a page, the current one in yellow
+FLASHMEM void renderRecallList(const char *title, const String *names, size_t count, size_t current)
+{
+  uiClearBlack();
+  uiListTitle(title);
+  char buf[48], num[8];
+  const size_t page = current / 8;
+  for (uint8_t i = 0; i < 8; i++)
+  {
+    const size_t idx = page * 8 + i;
+    if (idx >= count)
+      break;
+    const int16_t y = 34 + i * 19;
+    const bool on = idx == current;
+    const ILI9341_t3_font_t &f = on ? Arial_10_Bold : Arial_10;
+    const uint16_t c = on ? ILI9341_BLACK : 0xBDEB;
+    if (on)
+      tft.fillRoundRect(20, y, 276, 17, 2, ENC_BR_COLOUR);
+    snprintf(num, sizeof(num), "%03u", (unsigned)(idx + 1));
+    uiText(num, 28, y + 4, f, c);
+    uiText(uiFitText(buf, sizeof(buf), names[idx].c_str(), f, 224), 64, y + 4, f, c);
+  }
+  uiScrollBar(306, 34, 150, 12, page, (count + 7) / 8, ENC_BR_COLOUR);
+  renderCorners();
+}
+
 #endif

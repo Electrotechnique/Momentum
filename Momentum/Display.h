@@ -1031,39 +1031,7 @@ FLASHMEM void renderPerformanceNamingPage()
 
 FLASHMEM void renderPatchRecallPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Recall Patch", 160, 26);
-  tft.drawFastHLine(10, 48, tft.width() - 20, ILI9341_RED);
-
-  renderBankList();
-
-  // Patches -  up to 128 in each bank
-  tft.setFont(Arial_12_Bold);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(ILI9341_YELLOW);
-  size_t offset = ceil(currentPatchIndex / 8);
-  for (size_t i = 0; i < min(patches.size(), 8); i++)
-  {
-    if (i + 1 + (8 * offset) <= patches.size())
-    {
-      String patchStr = String(i + 1 + (8 * offset)) + " " + patches[i + (8 * offset)].patchName;
-      if (currentPatchIndex == i + (8 * offset))
-      {
-        tft.setTextColor(ILI9341_BLACK);
-        tft.getTextBounds(patchStr, 110, 57 + (20 * i), &xt, &yt, &wt, &ht);
-        tft.fillRect(xt - 2, yt - 1, wt + 4, ht + 2, ILI9341_YELLOW);
-      }
-      else
-      {
-        tft.setTextColor(ILI9341_DARKYELLOW);
-      }
-      tft.drawString(patchStr, 110, 57 + (20 * i));
-    }
-  }
-  renderCorners();
+  renderPatchListScreen("RECALL PATCH");
 }
 
 FLASHMEM void renderOscPage(size_t no)
@@ -1179,52 +1147,7 @@ FLASHMEM void renderSequencerPage()
 
 FLASHMEM void renderSequenceRecallPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Recall Sequence", 160, 26);
-  tft.drawFastHLine(10, 48, tft.width() - 20, ILI9341_RED);
-
-  tft.setFont(Arial_12);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(ILI9341_RED);
-  String sequenceStr;
-
-  size_t offset = ceil(currentSequenceIndex / 8);
-
-  for (size_t i = 0; i < min(SEQUENCES_LIMIT, 8); i++)
-  {
-    if (i + 1 + (8 * offset) <= SEQUENCES_LIMIT)
-    {
-      switch (i + 1 + (8 * offset))
-      {
-      case 0 ... 9:
-        sequenceStr = "00" + String(i + 1 + (8 * offset)) + " " + sequences[i + (8 * offset)];
-        break;
-      case 10 ... 99:
-        sequenceStr = "0" + String(i + 1 + (8 * offset)) + " " + sequences[i + (8 * offset)];
-        break;
-      default:
-        sequenceStr = String(i + 1 + (8 * offset)) + " " + sequences[i + (8 * offset)];
-      }
-      if (currentSequenceIndex == i + (8 * offset))
-      {
-
-        tft.setTextColor(ILI9341_BLACK);
-        tft.getTextBounds(sequenceStr, 2, 56 + (20 * i), &xt, &yt, &wt, &ht);
-        tft.fillRect(0, yt - 1, wt + 4, ht + 4, ILI9341_ORANGE);
-      }
-      else
-      {
-        tft.setTextColor(ILI9341_RED);
-      }
-
-      tft.drawString(sequenceStr, 2, 56 + (20 * i));
-    }
-  }
-
-  renderCorners();
+  renderRecallList("RECALL SEQUENCE", sequences, SEQUENCES_LIMIT, currentSequenceIndex);
 }
 
 FLASHMEM void renderMIDIPage()
@@ -1354,78 +1277,12 @@ FLASHMEM void renderPerformanceEncEditPage()
 
 FLASHMEM void renderPerformancePatchEditPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Edit Performance", 160, 0);
-  tft.drawString("Choose Patch", 160, 26);
-  tft.drawFastHLine(10, 49, tft.width() - 20, ILI9341_RED);
-
-  renderBankList();
-
-  // Patches -  up to 128 in each bank
-  tft.setFont(Arial_12_Bold);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(ILI9341_YELLOW);
-  size_t offset = ceil(currentPatchIndex / 8);
-  for (size_t i = 0; i < min(patches.size(), 8); i++)
-  {
-    currentPatchIndex == i + (8 * offset) ? tft.setTextColor(ILI9341_YELLOW)
-                                          : tft.setTextColor(ILI9341_DARKYELLOW);
-    if (i + 1 + (8 * offset) <= patches.size())
-    {
-      tft.drawString(String(i + 1 + (8 * offset)) + " " + patches[i + (8 * offset)].patchName, 110, 57 + (20 * i));
-    }
-  }
-  renderCorners();
+  renderPatchListScreen("EDIT PERFORMANCE  PATCH");
 }
 
 FLASHMEM void renderPerformanceRecallPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Recall Performance", 160, 26);
-  tft.drawFastHLine(10, 48, tft.width() - 20, ILI9341_RED);
-
-  tft.setFont(Arial_12);
-  tft.setTextDatum(TL_DATUM);
-  tft.setTextColor(ILI9341_RED);
-  String performanceStr;
-  size_t offset = ceil(currentPerformanceIndex / 8);
-  for (size_t i = 0; i < min(PERFORMANCES_LIMIT, 8); i++)
-  {
-    if (i + 1 + (8 * offset) <= PERFORMANCES_LIMIT)
-    {
-      switch (i + 1 + (8 * offset))
-      {
-      case 0 ... 9:
-        performanceStr = "00" + String(i + 1 + (8 * offset)) + " " + performances[i + (8 * offset)];
-        break;
-      case 10 ... 99:
-        performanceStr = "0" + String(i + 1 + (8 * offset)) + " " + performances[i + (8 * offset)];
-        break;
-      default:
-        performanceStr = String(i + 1 + (8 * offset)) + " " + performances[i + (8 * offset)];
-      }
-      if (currentPerformanceIndex == i + (8 * offset))
-      {
-
-        tft.setTextColor(ILI9341_BLACK);
-        tft.getTextBounds(performanceStr, 2, 56 + (20 * i), &xt, &yt, &wt, &ht);
-        tft.fillRect(0, yt - 1, wt + 4, ht + 4, ILI9341_ORANGE);
-      }
-      else
-      {
-        tft.setTextColor(ILI9341_RED);
-      }
-
-      tft.drawString(performanceStr, 2, 56 + (20 * i));
-    }
-  }
-  renderCorners();
+  renderRecallList("RECALL PERFORMANCE", performances, PERFORMANCES_LIMIT, currentPerformanceIndex);
 }
 
 FLASHMEM void renderEditBankPage()
@@ -1487,12 +1344,7 @@ FLASHMEM void renderUpDown(uint16_t x, uint16_t y, uint16_t colour)
 
 FLASHMEM void renderSettingsPage()
 {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setFont(Arial_16);
-  tft.setTextColor(ILI9341_BLUE);
-  tft.setTextDatum(TC_DATUM);
-  tft.drawString("Global Settings", 160, 150);
-  renderCorners();
+  renderSettingsScreen();
 }
 
 // Firmware file found on the SD card at power up: Update or Cancel
