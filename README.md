@@ -10,6 +10,8 @@ Momentum - Folder with source code, set-up for PlatformIO
 SDCard - Folder with 'factory presets'. Copy the contents of the SDCard folder straight onto a formatted micro SD card
 
 # Flashing firmware
+The easiest way: the [web flasher](https://electrotechnique.cc/flash/?synth=momentum) updates Momentum to the latest firmware from your browser (Chrome, Edge or Opera on a computer), with nothing to install. It also offers [Momentum-PD](https://github.com/Electrotechnique/Momentum-PD).
+
 Get the firmware hex file from [RELEASES](https://github.com/ElectroTechnique/Momentum/releases) on the right
 Firmware can be put on root folder of SD card and Momentum will ask to update on reboot.
 See the User Manual sections on Flashing Firmware - use either TyUploader (recommended) or Teensy Loader.
