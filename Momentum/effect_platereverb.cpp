@@ -41,6 +41,11 @@ bool AudioEffectPlateReverb::begin()
     dry_gain = 0.0f;
     in_allp_k = INP_ALLP_COEFF;
     loop_allp_k = LOOP_ALLOP_COEFF;
+    allp_k_set = LOOP_ALLOP_COEFF;
+    int16_t *pre = (int16_t *)malloc(2 * ReverbPreDelay::SIZE * sizeof(int16_t)); // 18KB
+    if (!pre) return false;
+    preL.init(pre);
+    preR.init(pre + ReverbPreDelay::SIZE);
     rv_time_scaler = 1.0f;
     rv_time_k = 0.2f;
 
@@ -109,6 +114,8 @@ void AudioEffectPlateReverb::update()
             lp_dly2.reset();
             lp_dly3.reset();
             lp_dly4.reset();
+            preL.reset();
+            preR.reset();
             lp_allp_out = 0.0f;
             flags.cleanup_done = 1;
         }
@@ -152,6 +159,10 @@ void AudioEffectPlateReverb::update()
     rv_time = rv_time_k * rv_time_scaler;
     const float wet = wet_gain;
     const float dry = dry_gain;
+    // Diffusion: smoothly, so turning it doesn't click
+    const float k_diff = allp_k_set - in_allp_k;
+    in_allp_k = fabsf(k_diff) < 0.0005f ? allp_k_set : in_allp_k + 0.1f * k_diff;
+    loop_allp_k = in_allp_k;
 
     for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
     {
@@ -159,7 +170,7 @@ void AudioEffectPlateReverb::update()
         lfo1.update();
         lfo2.update();
         sampleL = (float)blockL->data[i] * (1.0f / 32768.0f);
-        acc = sampleL * inputGain;
+        acc = (float)preL.process(blockL->data[i]) * (1.0f / 32768.0f) * inputGain;
         // chained input allpasses, channel L
         acc = in_allp_1L.process(acc);
         acc = in_allp_2L.process(acc);
@@ -167,7 +178,7 @@ void AudioEffectPlateReverb::update()
         in_allp_out_L = in_allp_4L.process(acc);
         // chained input allpasses, channel R
         sampleR = (float)blockR->data[i] * (1.0f / 32768.0f);
-        acc = sampleR * inputGain;
+        acc = (float)preR.process(blockR->data[i]) * (1.0f / 32768.0f) * inputGain;
         acc = in_allp_1R.process(acc);
         acc = in_allp_2R.process(acc);
         acc = in_allp_3R.process(acc);
@@ -231,9 +242,10 @@ void AudioEffectPlateReverb::update()
     }
     if (LFO_AMPL != LFO_AMPLset)
     {
-        lfo1.setDepth(LFO_AMPLset);
-        lfo2.setDepth(LFO_AMPLset);
-        LFO_AMPL = LFO_AMPLset;
+        // A step at a time: a jump would click
+        LFO_AMPL += LFO_AMPL < LFO_AMPLset ? 1 : -1;
+        lfo1.setDepth(LFO_AMPL);
+        lfo2.setDepth(LFO_AMPL);
     }
     transmit(blockL, 0);
     transmit(blockR, 1);

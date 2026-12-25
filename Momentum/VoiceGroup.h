@@ -102,6 +102,8 @@ private:
     float ensembleEffectMix;
     float reverbEffectTime;
     float reverbEffectMix;
+    float delayEffectTime = 342.0f; // ms
+    float delayEffectMix = 0.0f;
 
     // Used to remember active mono notes.
     MonoNoteHistory noteStack;
@@ -890,6 +892,82 @@ public:
         shared.reverb->mix(reverbEffectMix / 2.0f);
         // Bypassed at zero mix to save CPU time
         shared.reverb->bypass_set(reverbEffectMix <= 0.0f);
+    }
+
+    // Ping-pong delay: time from one echo to the next, in ms
+    void setDelayEffectTime(float ms)
+    {
+        delayEffectTime = constrain(ms, 1.0f, DELAY_MAX_MS);
+        if (shared.delay)
+            shared.delay->time(delayEffectTime);
+    }
+    float getDelayEffectTime() { return delayEffectTime; }
+
+    // Level of each echo compared with the one before, 0.0 - 0.99
+    void setDelayEffectFeedback(float value)
+    {
+        if (shared.delay)
+            shared.delay->feedback(value);
+    }
+
+    // Low-pass on every echo, in Hz
+    void setDelayEffectTone(float hz)
+    {
+        if (shared.delay)
+            shared.delay->tone(hz);
+    }
+
+    void setDelayEffectMix(float value)
+    {
+        delayEffectMix = value;
+        // Mix is up to 50:50, as the reverb. Bypassed at zero mix.
+        if (shared.delay)
+            shared.delay->mix(delayEffectMix / 2.0f);
+    }
+    float getDelayEffectMix() { return delayEffectMix; }
+
+    // High-pass on every echo, in Hz, 0 off
+    void setDelayEffectLowCut(float hz)
+    {
+        if (shared.delay)
+            shared.delay->lowCut(hz);
+    }
+    // Slow movement of the delay time, 0.0 - 1.0
+    void setDelayEffectMod(float value)
+    {
+        if (shared.delay)
+            shared.delay->modulation(value);
+    }
+    // 0.0 mono - 1.0 full ping-pong
+    void setDelayEffectWidth(float value)
+    {
+        if (shared.delay)
+            shared.delay->width(value);
+    }
+
+    // Delay before the reverb starts, in ms
+    void setReverbEffectPreDelay(float ms)
+    {
+        if (shared.reverb)
+            shared.reverb->predelay(ms);
+    }
+    // Brightness of the reverb, 0.0 - 1.0
+    void setReverbEffectTone(float value)
+    {
+        if (shared.reverb)
+            shared.reverb->lowpass(1.0f - value);
+    }
+    // Movement in the reverb tail, 0.0 - 1.0
+    void setReverbEffectMod(float value)
+    {
+        if (shared.reverb)
+            shared.reverb->chorus(value);
+    }
+    // 0.0 distinct echoes - 1.0 smooth
+    void setReverbEffectDiffusion(float value)
+    {
+        if (shared.reverb)
+            shared.reverb->diffusion(value);
     }
 
     inline void setMonophonic(uint8_t mode)

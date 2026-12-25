@@ -939,6 +939,261 @@ FLASHMEM void configureCCreverbfxbasscut(EncoderMappingStruct *enc, State st = S
     enc->PushAction = st;
 }
 
+// ---------- Ping-pong delay ----------
+#define DELAY_TIME_DEFAULT 90     // 342ms, or 1/4 when synced
+#define DELAY_FEEDBACK_DEFAULT 42 // 45%
+#define DELAY_MIX_DEFAULT 64      // 0.5 (25% wet: the mix goes up to 50:50)
+#define DELAY_TONE_DEFAULT 80     // 3.3kHz
+
+// Note divisions of the time knob when synced, in beats. T triplet, D dotted
+#define DELAY_DIVISIONS 12
+const float DELAY_DIV_BEATS[DELAY_DIVISIONS] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.375f, 0.5f, 2.0f / 3.0f, 0.75f, 1.0f, 4.0f / 3.0f, 1.5f, 2.0f};
+const char *const DELAY_DIV_STR[DELAY_DIVISIONS] = {"1/32", "1/16 T", "1/16", "1/8 T", "1/16 D", "1/8", "1/4 T", "1/8 D", "1/4", "1/2 T", "1/4 D", "1/2"};
+
+inline uint8_t delayDivision(uint8_t value) { return (value & 127) * DELAY_DIVISIONS / 128; }
+
+// Time knob (0-127) to ms: 20 - 1100ms, exponential. When synced it picks a note division; one
+// that is too long for the delay at this tempo is halved until it fits, so it stays in time.
+inline float delayTimeMs()
+{
+    const uint8_t value = currentPatch.DelayEffectTime & 127;
+    if (currentPatch.DelayEffectSync == 0)
+        return 20.0f * powf(55.0f, value / 127.0f);
+    float ms = DELAY_DIV_BEATS[delayDivision(value)] * delayBeatSeconds * 1000.0f;
+    while (ms > DELAY_MAX_MS)
+        ms *= 0.5f;
+    return ms;
+}
+
+inline String delayTimeStr()
+{
+    if (currentPatch.DelayEffectSync > 0)
+        return DELAY_DIV_STR[delayDivision(currentPatch.DelayEffectTime)];
+    return String(int(delayTimeMs() + 0.5f)) + " ms";
+}
+
+// Feedback knob: 0 - 99%, in finer steps near the top, where the echoes' length changes most
+inline float delayFeedback(uint8_t value)
+{
+    const float rest = 1.0f - (value & 127) / 127.0f;
+    return 0.99f * (1.0f - rest * sqrtf(rest));
+}
+inline String delayFeedbackStr()
+{
+    const float percent = delayFeedback(currentPatch.DelayEffectFeedback) * 100.0f;
+    return (percent < 90.0f ? String(int(percent + 0.5f)) : String(percent, 1)) + "%";
+}
+
+// Tone knob to Hz: 500Hz - 10kHz (open)
+inline float delayToneHz(uint8_t value) { return value >= 127 ? 10000.0f : 500.0f * powf(20.0f, value / 127.0f); }
+inline String delayToneStr() { return String(delayToneHz(currentPatch.DelayEffectTone) / 1000.0f, 1) + " kHz"; }
+
+inline String percentStr(uint8_t value) { return String(int(value * 100 / 127.0f + 0.5f)) + "%"; }
+
+// Low cut knob to Hz: 0 off, 20Hz - 1kHz
+inline float delayLowCutHz(uint8_t value) { return value == 0 ? 0.0f : 20.0f * powf(50.0f, value / 127.0f); }
+inline String delayLowCutStr()
+{
+    const float hz = delayLowCutHz(currentPatch.DelayEffectLowCut);
+    return hz == 0.0f ? String("Off") : String(int(hz + 0.5f)) + " Hz";
+}
+
+// Modulation knob: finer at the bottom
+inline float delayMod(uint8_t value) { return (value / 127.0f) * (value / 127.0f); }
+
+// ---------- Reverb page 2 ----------
+#define REVERB_TONE_DEFAULT 89 // 70%, the previous fixed setting
+#define REVERB_MOD_DEFAULT 64  // the previous fixed setting
+
+// Pre-delay knob to ms: 0 - 100, finer at the bottom
+inline float reverbPreDelayMs(uint8_t value) { return 100.0f * (value / 127.0f) * (value / 127.0f); }
+inline String reverbPreDelayStr() { return String(int(reverbPreDelayMs(currentPatch.ReverbEffectPreDelay) + 0.5f)) + " ms"; }
+
+// Brightness, exactly the previous fixed 0.7 at the default
+inline float reverbTone(uint8_t value)
+{
+    if (value <= REVERB_TONE_DEFAULT)
+        return 0.7f * value / REVERB_TONE_DEFAULT;
+    return 0.7f + 0.3f * (value - REVERB_TONE_DEFAULT) / (127 - REVERB_TONE_DEFAULT);
+}
+
+// Modulation depth in samples, 1 (still) - 20 (64, the previous fixed setting) - 100
+inline float reverbModSamples(uint8_t value)
+{
+    return value <= 64 ? 1.0f + 19.0f * value / 64.0f : 20.0f * powf(5.0f, (value - 64) / 63.0f);
+}
+// The same as AudioEffectPlateReverb::chorus() takes it: 0.0 - 1.0 is 1 - 100 samples
+inline float reverbMod(uint8_t value) { return (reverbModSamples(value) + 0.5f - 1.0f) / 99.0f; }
+inline String reverbModStr() { return percentStr(currentPatch.ReverbEffectMod); }
+
+FLASHMEM void configureCCdelayfxtime(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCdelayfxtime;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.DelayEffectTime;
+    enc->DefaultValue = DELAY_TIME_DEFAULT;
+    enc->ValueStr = delayTimeStr();
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCdelayfxtime];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCdelayfxfeedback(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCdelayfxfeedback;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.DelayEffectFeedback;
+    enc->DefaultValue = DELAY_FEEDBACK_DEFAULT;
+    enc->ValueStr = delayFeedbackStr();
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCdelayfxfeedback];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCdelayfxmix(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCdelayfxmix;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.DelayEffectMix;
+    enc->DefaultValue = DELAY_MIX_DEFAULT;
+    enc->ValueStr = String(groupvec[activeGroupIndex]->getDelayEffectMix());
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCdelayfxmix];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCdelayfxtone(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCdelayfxtone;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.DelayEffectTone;
+    enc->DefaultValue = DELAY_TONE_DEFAULT;
+    enc->ValueStr = delayToneStr();
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCdelayfxtone];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCdelayfxsync(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCdelayfxsync;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.DelayEffectSync;
+    enc->DefaultValue = 0;
+    enc->ValueStr = currentPatch.DelayEffectSync > 0 ? "On" : "Off";
+    enc->Range = 1;
+    enc->ParameterStr = ParameterStrMap[CCdelayfxsync];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCdelayfxlowcut(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCdelayfxlowcut;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.DelayEffectLowCut;
+    enc->DefaultValue = 0;
+    enc->ValueStr = delayLowCutStr();
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCdelayfxlowcut];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCdelayfxmod(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCdelayfxmod;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.DelayEffectMod;
+    enc->DefaultValue = 0;
+    enc->ValueStr = percentStr(currentPatch.DelayEffectMod);
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCdelayfxmod];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCdelayfxwidth(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCdelayfxwidth;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.DelayEffectWidth;
+    enc->DefaultValue = 127;
+    enc->ValueStr = percentStr(currentPatch.DelayEffectWidth);
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCdelayfxwidth];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCreverbfxpredelay(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCreverbfxpredelay;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.ReverbEffectPreDelay;
+    enc->DefaultValue = 0;
+    enc->ValueStr = reverbPreDelayStr();
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCreverbfxpredelay];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCreverbfxtone(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCreverbfxtone;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.ReverbEffectTone;
+    enc->DefaultValue = REVERB_TONE_DEFAULT;
+    enc->ValueStr = percentStr(currentPatch.ReverbEffectTone);
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCreverbfxtone];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCreverbfxmod(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCreverbfxmod;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.ReverbEffectMod;
+    enc->DefaultValue = REVERB_MOD_DEFAULT;
+    enc->ValueStr = reverbModStr();
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCreverbfxmod];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCreverbfxdiffusion(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = true;
+    enc->Parameter = CCreverbfxdiffusion;
+    enc->ShowValue = true;
+    enc->Value = currentPatch.ReverbEffectDiffusion;
+    enc->DefaultValue = 127;
+    enc->ValueStr = percentStr(currentPatch.ReverbEffectDiffusion);
+    enc->Range = 127;
+    enc->ParameterStr = ParameterStrMap[CCreverbfxdiffusion];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
 FLASHMEM void configureCCkeytracking(EncoderMappingStruct *enc, State st = State::MAIN)
 {
     enc->active = true;
@@ -1287,6 +1542,24 @@ FLASHMEM void setEncodersState(State s)
         configureCCreverbfxbasscut(&encMap[ENC_TR], State::FXPAGE2);
         configureCCreverbfxtime(&encMap[ENC_BL], State::FXPAGE2);
         configureCCreverbfxmix(&encMap[ENC_BR], State::FXPAGE2);
+        break;
+    case State::FXPAGE3:
+        configureCCdelayfxfeedback(&encMap[ENC_TL], State::FXPAGE3);
+        configureCCdelayfxsync(&encMap[ENC_TR], State::FXPAGE3);
+        configureCCdelayfxtime(&encMap[ENC_BL], State::FXPAGE3);
+        configureCCdelayfxmix(&encMap[ENC_BR], State::FXPAGE3);
+        break;
+    case State::FXPAGE4:
+        configureCCdelayfxlowcut(&encMap[ENC_TL], State::FXPAGE4);
+        configureCCdelayfxtone(&encMap[ENC_TR], State::FXPAGE4);
+        configureCCdelayfxmod(&encMap[ENC_BL], State::FXPAGE4);
+        configureCCdelayfxwidth(&encMap[ENC_BR], State::FXPAGE4);
+        break;
+    case State::FXPAGE5:
+        configureCCreverbfxdiffusion(&encMap[ENC_TL], State::FXPAGE5);
+        configureCCreverbfxtone(&encMap[ENC_TR], State::FXPAGE5);
+        configureCCreverbfxpredelay(&encMap[ENC_BL], State::FXPAGE5);
+        configureCCreverbfxmod(&encMap[ENC_BR], State::FXPAGE5);
         break;
     case State::SAVE:
         encMap[ENC_TL].active = false;
@@ -2191,6 +2464,42 @@ FLASHMEM void setConfigurationForCC(uint8_t enc, uint8_t cc)
         break;
     case CCreverbfxbasscut:
         configureCCreverbfxbasscut(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCdelayfxtime:
+        configureCCdelayfxtime(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCdelayfxfeedback:
+        configureCCdelayfxfeedback(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCdelayfxmix:
+        configureCCdelayfxmix(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCdelayfxtone:
+        configureCCdelayfxtone(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCdelayfxsync:
+        configureCCdelayfxsync(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCdelayfxlowcut:
+        configureCCdelayfxlowcut(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCdelayfxmod:
+        configureCCdelayfxmod(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCdelayfxwidth:
+        configureCCdelayfxwidth(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCreverbfxpredelay:
+        configureCCreverbfxpredelay(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCreverbfxtone:
+        configureCCreverbfxtone(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCreverbfxmod:
+        configureCCreverbfxmod(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCreverbfxdiffusion:
+        configureCCreverbfxdiffusion(&encMap[enc], State::PERFORMANCEPAGE);
         break;
     case CCvelocitySens:
         configureCCAmpVelocitySens(&encMap[enc], State::PERFORMANCEPAGE);

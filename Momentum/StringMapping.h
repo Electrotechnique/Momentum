@@ -2,7 +2,7 @@
 #include "Constants.h"
 #include "MidiCC.h"
 
-const uint8_t PARAMETERSFORENCS = 60;
+const uint8_t PARAMETERSFORENCS = 72;
 const char *ParameterStrMap[256] = {};
 uint8_t ParametersForPerformanceEncoders[PARAMETERSFORENCS] = {};
 
@@ -53,6 +53,18 @@ FLASHMEM void assignStrings()
     ParameterStrMap[CCensemblefxdelay] = "Ensemble Delay";
     ParameterStrMap[CCreverbfxdamping] = "Reverb Damping";
     ParameterStrMap[CCreverbfxbasscut] = "Reverb Bass Cut";
+    ParameterStrMap[CCdelayfxtime] = "Delay Time";
+    ParameterStrMap[CCdelayfxfeedback] = "Delay Feedback";
+    ParameterStrMap[CCdelayfxmix] = "Delay Mix";
+    ParameterStrMap[CCdelayfxtone] = "Delay Tone";
+    ParameterStrMap[CCdelayfxsync] = "Delay Sync";
+    ParameterStrMap[CCdelayfxlowcut] = "Delay Low Cut";
+    ParameterStrMap[CCdelayfxmod] = "Delay Mod";
+    ParameterStrMap[CCdelayfxwidth] = "Delay Width";
+    ParameterStrMap[CCreverbfxpredelay] = "Pre-delay";
+    ParameterStrMap[CCreverbfxtone] = "Reverb Tone";
+    ParameterStrMap[CCreverbfxmod] = "Reverb Mod";
+    ParameterStrMap[CCreverbfxdiffusion] = "Diffusion";
     ParameterStrMap[firmwareupdate] = "Update";
     ParameterStrMap[firmwarecancel] = "Cancel";
     ParameterStrMap[CCdetune] = "Detune";
@@ -188,6 +200,18 @@ FLASHMEM void assignParametersForPerformanceEncoders()
     ParametersForPerformanceEncoders[++i] = CCensemblefxdelay;
     ParametersForPerformanceEncoders[++i] = CCreverbfxdamping;
     ParametersForPerformanceEncoders[++i] = CCreverbfxbasscut;
+    ParametersForPerformanceEncoders[++i] = CCdelayfxtime;
+    ParametersForPerformanceEncoders[++i] = CCdelayfxfeedback;
+    ParametersForPerformanceEncoders[++i] = CCdelayfxmix;
+    ParametersForPerformanceEncoders[++i] = CCdelayfxtone;
+    ParametersForPerformanceEncoders[++i] = CCdelayfxsync;
+    ParametersForPerformanceEncoders[++i] = CCdelayfxlowcut;
+    ParametersForPerformanceEncoders[++i] = CCdelayfxmod;
+    ParametersForPerformanceEncoders[++i] = CCdelayfxwidth;
+    ParametersForPerformanceEncoders[++i] = CCreverbfxpredelay;
+    ParametersForPerformanceEncoders[++i] = CCreverbfxtone;
+    ParametersForPerformanceEncoders[++i] = CCreverbfxmod;
+    ParametersForPerformanceEncoders[++i] = CCreverbfxdiffusion;
 }
 
 FLASHMEM uint8_t getIndexForParametersForPerformanceEncoders(uint8_t cc)

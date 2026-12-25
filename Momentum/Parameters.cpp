@@ -16,6 +16,7 @@ float tuningCentsFrac = 1.0f;
 boolean syncToMIDIClk = false;
 
 float lfoSyncFreq = 1.0f;
+float delayBeatSeconds = 0.5f; // 120bpm
 float lfoFilterTempoValue = 1.0f;
 float lfoPitchTempoValue = 1.0f;
 

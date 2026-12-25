@@ -569,8 +569,14 @@ FLASHMEM void renderFXPage(size_t no)
 {
   if (no == 1)
     renderEnsemblePage();
-  else
+  else if (no == 2)
+    renderDelayPage();
+  else if (no == 3)
+    renderDelayPage2();
+  else if (no == 4)
     renderReverbPage();
+  else
+    renderReverbPage2();
 }
 
 FLASHMEM void renderSequencerEditPage()
@@ -984,8 +990,17 @@ void displayThread()
       case State::FXPAGE1:
         renderFXPage(1);
         break;
-      case State::FXPAGE2:
+      case State::FXPAGE2: // Reverb
+        renderFXPage(4);
+        break;
+      case State::FXPAGE3: // Delay
         renderFXPage(2);
+        break;
+      case State::FXPAGE4: // Delay
+        renderFXPage(3);
+        break;
+      case State::FXPAGE5: // Reverb
+        renderFXPage(5);
         break;
       case State::SEQUENCEPAGE:
         renderSequencerPage();
@@ -1080,10 +1095,12 @@ void displayThread()
 // so an overflow silently corrupted the heap.
 static uint8_t displayThreadStack[DISPLAY_THREAD_STACK] __attribute__((aligned(8)));
 
-// Most display thread stack ever used, in bytes (for CPUMonitor)
+// Most display thread stack ever used, in bytes (for CPUMonitor). TeensyThreads writes a
+// marker over the lowest bytes of the stack (setStackMarker), so the count starts above it.
+#define DISPLAY_STACK_MARKER 4 // bytes
 uint32_t displayStackUsed()
 {
-  uint32_t i = 0;
+  uint32_t i = DISPLAY_STACK_MARKER;
   while (i < DISPLAY_THREAD_STACK && displayThreadStack[i] == DISPLAY_STACK_FILL)
     i++;
   return DISPLAY_THREAD_STACK - i;
