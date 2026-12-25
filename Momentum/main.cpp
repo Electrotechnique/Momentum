@@ -1291,7 +1291,7 @@ FLASHMEM void setSeqTimerPeriod(float bpm)
         currentSequence.tempo_us = currentSequence.tempo_us * (ARP_DIVISION_24PPQ[arpDivision] / 6.0f);
     sequencer_timer.setNextPeriod(currentSequence.tempo_us / 2);
 
-    lfoSyncFreq = 60.0f / currentSequence.bpm;
+    lfoSyncFreq = currentSequence.bpm / 60.0f; // Beats per second, as from MIDI clock
     groupvec[activeGroupIndex]->filterMidiClock(lfoSyncFreq * lfoFilterTempoValue);
     groupvec[activeGroupIndex]->pitchMidiClock(lfoSyncFreq * lfoPitchTempoValue);
 }
