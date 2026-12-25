@@ -57,6 +57,11 @@
 #define CCensemblefxdelay 112    // Ensemble delay time
 #define CCreverbfxdamping 113    // Reverb tail damping (treble loss)
 #define CCreverbfxbasscut 114    // Reverb tail bass cut
+#define CCdelayfxtime 115        // Delay time, or note division when synced
+#define CCdelayfxfeedback 116    // Delay feedback
+#define CCdelayfxmix 117         // Delay mix
+#define CCdelayfxtone 118        // Delay tone (low-pass on the echoes)
+#define CCdelayfxsync 119        // Delay tempo sync Off/On
 #define CCallnotesoff 123        // Panic button includes sound off
 #define CCmonomode 126
 

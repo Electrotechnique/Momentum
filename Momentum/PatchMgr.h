@@ -118,7 +118,8 @@ FLASHMEM String getPatchName(File file)
   // Allocate a temporary JsonDocument
   // Don't forget to change the capacity to match your requirements.
   // Use https://arduinojson.org/v6/assistant to compute the capacity.
-  StaticJsonDocument<2048> doc;
+  // A patch takes about 2000 bytes (16 a value, plus the names of the values)
+  StaticJsonDocument<3072> doc;
 
   // Deserialize the JSON document
   DeserializationError error = deserializeJson(doc, file);
@@ -333,7 +334,8 @@ FLASHMEM boolean loadPatch(uint8_t bank, uint32_t filename)
   // Allocate a temporary JsonDocument
   // Don't forget to change the capacity to match your requirements.
   // Use https://arduinojson.org/v6/assistant to compute the capacity.
-  StaticJsonDocument<2048> doc;
+  // A patch takes about 2000 bytes (16 a value, plus the names of the values)
+  StaticJsonDocument<3072> doc;
 
   // Deserialize the JSON document
   DeserializationError error = deserializeJson(doc, file);
@@ -415,6 +417,11 @@ FLASHMEM boolean loadPatch(uint8_t bank, uint32_t filename)
   currentPatch.EnsembleEffectDelay = doc["EnsembleEffectDelay"] | 64;
   currentPatch.ReverbEffectDamping = doc["ReverbEffectDamping"] | 64;
   currentPatch.ReverbEffectBassCut = doc["ReverbEffectBassCut"] | 26;
+  currentPatch.DelayEffectTime = doc["DelayEffectTime"] | 90;
+  currentPatch.DelayEffectFeedback = doc["DelayEffectFeedback"] | 60;
+  currentPatch.DelayEffectMix = doc["DelayEffectMix"] | 0; // Off, so older patches sound the same
+  currentPatch.DelayEffectTone = doc["DelayEffectTone"] | 80;
+  currentPatch.DelayEffectSync = doc["DelayEffectSync"] | 0;
   currentPatch.FilterEnvShape = doc["FilterEnvShape"];
   currentPatch.AmpEnvShape = doc["AmpEnvShape"];
   currentPatch.GlideShape = doc["GlideShape"];
@@ -532,6 +539,11 @@ FLASHMEM boolean savePatch(uint8_t bankIndex, uint8_t index)
   doc["EnsembleEffectDelay"] = currentPatch.EnsembleEffectDelay;
   doc["ReverbEffectDamping"] = currentPatch.ReverbEffectDamping;
   doc["ReverbEffectBassCut"] = currentPatch.ReverbEffectBassCut;
+  doc["DelayEffectTime"] = currentPatch.DelayEffectTime;
+  doc["DelayEffectFeedback"] = currentPatch.DelayEffectFeedback;
+  doc["DelayEffectMix"] = currentPatch.DelayEffectMix;
+  doc["DelayEffectTone"] = currentPatch.DelayEffectTone;
+  doc["DelayEffectSync"] = currentPatch.DelayEffectSync;
   doc["FilterEnvShape"] = currentPatch.FilterEnvShape;
   doc["AmpEnvShape"] = currentPatch.AmpEnvShape;
   doc["GlideShape"] = currentPatch.GlideShape;

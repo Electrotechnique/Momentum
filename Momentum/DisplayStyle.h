@@ -2012,7 +2012,7 @@ FLASHMEM void renderEnsemblePage()
     c.valid = true;
   }
 
-  renderEditFrame("ENSEMBLE", 2, 1);
+  renderEditFrame("ENSEMBLE", 4, 1);
   tft.drawFastHLine(18, ENS_MID, 287, UI_GRID);
 
   // Delay (TR)
@@ -2038,7 +2038,7 @@ FLASHMEM void renderEnsemblePage()
   renderCorners();
 }
 
-// ---------- Reverb page (FX 2) ----------
+// ---------- Reverb page (FX 4) ----------
 // The tail as decaying orange bars, more of them for a bigger room (BL); a white dashed curve
 // for the treble dying away faster with more damping (TL); an inset high-pass curve for the
 // bass cut (TR). The dry/wet bar (BR): the mix goes up to 50:50.
@@ -2090,7 +2090,7 @@ FLASHMEM void renderReverbPage()
     c.valid = true;
   }
 
-  renderEditFrame("REVERB", 2, 2);
+  renderEditFrame("REVERB", 4, 4);
 
   // Tail (BL)
   for (uint8_t i = 0; i < c.n; i++)
@@ -2123,6 +2123,78 @@ FLASHMEM void renderReverbPage()
 
   // Mix (BR)
   renderWetBar(g->getReverbEffectMix() / 2.0f, nullptr, 0);
+
+  renderCorners();
+}
+
+// ---------- Delay pages (FX 2 and 3) ----------
+// The echoes as orange bars, spaced by the delay time (BL), left above the line and right below
+// it. A white dashed curve for the feedback (TL). Between DRY and WET: the tempo sync on page 2
+// and the tone on page 3 (TR). The dry/wet bar (BR): the mix goes up to 50:50.
+
+#define DLY_MID 116
+#define DLY_X0 30
+#define DLY_X1 300
+#define DLY_H 30 // height of the dry signal
+
+FLASHMEM void renderDelayPage(uint8_t page)
+{
+  VoiceGroup *g = groupvec[activeGroupIndex];
+  const float ms = g->getDelayEffectTime();
+  const float fb = delayFeedback(currentPatch.DelayEffectFeedback);
+  // Spacing: 20ms to the longest, on a log scale
+  const float step = 9.0f + 51.0f * constrain(logf(max(ms, 20.0f) / 20.0f) / logf(DELAY_MAX_MS / 20.0f), 0.0f, 1.0f);
+
+  renderEditFrame("DELAY", 4, page);
+
+  tft.drawFastHLine(18, DLY_MID, 287, 0x3A09); // #3A424C
+  uiText("L", 18, 96, Arial_8_Bold, UI_DIM);
+  uiText("R", 18, 128, Arial_8_Bold, UI_DIM);
+
+  // The note, on both sides
+  uiFillRect(DLY_X0, DLY_MID - DLY_H, 4, 2 * DLY_H + 1, ILI9341_WHITE);
+
+  // Echoes (BL) and the feedback curve (TL)
+  float level = 1.0f;
+  float x = DLY_X0 + step;
+  for (uint8_t i = 0; x + 4 <= DLY_X1; i++, x += step)
+  {
+    const int16_t h = (int16_t)lroundf(DLY_H * level);
+    if (h < 1)
+      break;
+    const int16_t bx = (int16_t)lroundf(x);
+    if (i % 2 == 0)
+      uiFillRect(bx, DLY_MID - h, 4, h, ENC_BL_COLOUR);
+    else
+      uiFillRect(bx, DLY_MID + 1, 4, h, ENC_BL_COLOUR);
+    const float nextLevel = level * fb;
+    // Dashes, a few pixels above the bars
+    const int16_t span = (int16_t)step;
+    for (int16_t dx = 0; dx + 3 <= span && bx + dx + 3 < DLY_X1; dx += 6)
+    {
+      const float at = level + (nextLevel - level) * dx / step;
+      tft.drawFastHLine(bx + dx, DLY_MID - 4 - (int16_t)lroundf(DLY_H * at), 3, ENC_TL_COLOUR);
+    }
+    level = nextLevel;
+  }
+
+  // Captions: time (BL), with the ms a division comes to, and feedback (TL)
+  char buf[32];
+  if (currentPatch.DelayEffectSync > 0)
+    snprintf(buf, sizeof(buf), "TIME %s  %d ms", encMap[ENC_BL].ValueStr.c_str(), (int)lroundf(ms));
+  else
+    snprintf(buf, sizeof(buf), "TIME %s", encMap[ENC_BL].ValueStr.c_str());
+  uiText(buf, 18, 71, Arial_8_Bold, ENC_BL_COLOUR);
+  uiText(String("FEEDBACK ") + encMap[ENC_TL].ValueStr, 304, 71, Arial_8_Bold, ENC_TL_COLOUR, ALIGN_RIGHT);
+
+  // Sync or tone (TR) and mix (BR)
+  if (page == 3)
+    snprintf(buf, sizeof(buf), "TONE %s", encMap[ENC_TR].ValueStr.c_str());
+  else if (currentPatch.DelayEffectSync > 0)
+    snprintf(buf, sizeof(buf), "SYNC %.1f BPM", 60.0f / delayBeatSeconds);
+  else
+    snprintf(buf, sizeof(buf), "SYNC OFF");
+  renderWetBar(g->getDelayEffectMix() / 2.0f, buf, ENC_TR_COLOUR);
 
   renderCorners();
 }

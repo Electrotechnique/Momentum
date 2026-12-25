@@ -102,6 +102,8 @@ private:
     float ensembleEffectMix;
     float reverbEffectTime;
     float reverbEffectMix;
+    float delayEffectTime = 342.0f; // ms
+    float delayEffectMix = 0.0f;
 
     // Used to remember active mono notes.
     MonoNoteHistory noteStack;
@@ -891,6 +893,38 @@ public:
         // Bypassed at zero mix to save CPU time
         shared.reverb->bypass_set(reverbEffectMix <= 0.0f);
     }
+
+    // Ping-pong delay: time from one echo to the next, in ms
+    void setDelayEffectTime(float ms)
+    {
+        delayEffectTime = constrain(ms, 1.0f, DELAY_MAX_MS);
+        if (shared.delay)
+            shared.delay->time(delayEffectTime);
+    }
+    float getDelayEffectTime() { return delayEffectTime; }
+
+    // Level of each echo compared with the one before, 0.0 - 0.95
+    void setDelayEffectFeedback(float value)
+    {
+        if (shared.delay)
+            shared.delay->feedback(value);
+    }
+
+    // Low-pass on every echo, in Hz
+    void setDelayEffectTone(float hz)
+    {
+        if (shared.delay)
+            shared.delay->tone(hz);
+    }
+
+    void setDelayEffectMix(float value)
+    {
+        delayEffectMix = value;
+        // Mix is up to 50:50, as the reverb. Bypassed at zero mix.
+        if (shared.delay)
+            shared.delay->mix(delayEffectMix / 2.0f);
+    }
+    float getDelayEffectMix() { return delayEffectMix; }
 
     inline void setMonophonic(uint8_t mode)
     {

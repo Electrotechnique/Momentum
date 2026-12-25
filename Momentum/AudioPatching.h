@@ -50,6 +50,8 @@ struct PatchShared
     // The reverb is shared by all timbres and follows the ensemble (see Global).
     // Set by Global; one instance because each needs ~120KB of RAM2.
     AudioEffectPlateReverb *reverb = nullptr;
+    // Also shared: the ping-pong delay between the ensemble and the reverb
+    AudioEffectDelayPingPong *delay = nullptr;
 
     AudioConnection connections[12] = {
         {pitchBend, 0, pitchMixer, 0},
@@ -212,21 +214,24 @@ public:
     AudioMixer4TS effectMixerRM;
     AudioMixer4TS ensembleEffectMixerL[3];
     AudioMixer4TS effectMixerLM;
-    AudioEffectPlateReverb reverb; // Stereo, in series after the ensemble
+    AudioEffectDelayPingPong delay; // Stereo, in series after the ensemble
+    AudioEffectPlateReverb reverb;  // Stereo, in series after the delay
     AudioOutputI2S i2s;
 
     PatchShared SharedAudio[MAX_NO_TIMBER];
     Patch Oscillators[MAX_NO_VOICE];
 
-    AudioConnection connectionsArray[15] = {
+    AudioConnection connectionsArray[17] = {
         {ensembleEffectMixerL[0], 0, effectMixerLM, 0},
         {ensembleEffectMixerL[1], 0, effectMixerLM, 1},
         {ensembleEffectMixerL[2], 0, effectMixerLM, 2},
         {ensembleEffectMixerR[0], 0, effectMixerRM, 0},
         {ensembleEffectMixerR[1], 0, effectMixerRM, 1},
         {ensembleEffectMixerR[2], 0, effectMixerRM, 2},
-        {effectMixerLM, 0, reverb, 0},
-        {effectMixerRM, 0, reverb, 1},
+        {effectMixerLM, 0, delay, 0},
+        {effectMixerRM, 0, delay, 1},
+        {delay, 0, reverb, 0},
+        {delay, 1, reverb, 1},
         {reverb, 0, peak, 0},
         {reverb, 1, usbAudio, 1},
         {reverb, 1, i2s, 1},
@@ -256,6 +261,7 @@ public:
         for (int i = 0; i < MAX_NO_TIMBER; i++)
         {
             SharedAudio[i].reverb = &reverb;
+            SharedAudio[i].delay = &delay;
             SharedAudio[i].connectNoise(pink, white);
 
             uint8_t mixerIdx = 0;

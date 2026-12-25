@@ -1143,6 +1143,39 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
             showCurrentParameterOverlay(ParameterStrMap[CCreverbfxbasscut], str);
         break;
     }
+    case CCdelayfxtime:
+        currentPatch.DelayEffectTime = value;
+        groupvec[activeGroupIndex]->setDelayEffectTime(delayTimeMs());
+        if (!setEncValue(CCdelayfxtime, value, delayTimeStr()))
+            showCurrentParameterOverlay(ParameterStrMap[CCdelayfxtime], delayTimeStr());
+        break;
+    case CCdelayfxfeedback:
+        currentPatch.DelayEffectFeedback = value;
+        groupvec[activeGroupIndex]->setDelayEffectFeedback(delayFeedback(value));
+        if (!setEncValue(CCdelayfxfeedback, value, delayFeedbackStr()))
+            showCurrentParameterOverlay(ParameterStrMap[CCdelayfxfeedback], delayFeedbackStr());
+        break;
+    case CCdelayfxmix:
+        currentPatch.DelayEffectMix = value;
+        groupvec[activeGroupIndex]->setDelayEffectMix(LINEAR[value]);
+        if (!setEncValue(CCdelayfxmix, value, String(LINEAR[value])))
+            showCurrentParameterOverlay(ParameterStrMap[CCdelayfxmix], String(LINEAR[value]));
+        break;
+    case CCdelayfxtone:
+        currentPatch.DelayEffectTone = value;
+        groupvec[activeGroupIndex]->setDelayEffectTone(delayToneHz(value));
+        if (!setEncValue(CCdelayfxtone, value, delayToneStr()))
+            showCurrentParameterOverlay(ParameterStrMap[CCdelayfxtone], delayToneStr());
+        break;
+    case CCdelayfxsync:
+        value = value > 0 ? 1 : 0;
+        currentPatch.DelayEffectSync = value;
+        groupvec[activeGroupIndex]->setDelayEffectTime(delayTimeMs());
+        if (!setEncValue(CCdelayfxsync, value, value > 0 ? F("On") : F("Off")))
+            showCurrentParameterOverlay(ParameterStrMap[CCdelayfxsync], value > 0 ? F("On") : F("Off"));
+        // The time knob now shows a note division, or ms
+        setEncValue(CCdelayfxtime, currentPatch.DelayEffectTime, delayTimeStr());
+        break;
     case CCallnotesoff:
         groupvec[activeGroupIndex]->allNotesOff();
         break;
@@ -1283,6 +1316,44 @@ FLASHMEM void playNote(uint8_t note)
     noteOff(midiChannel, note, 0);
 }
 
+// Tempo of the synced delay
+FLASHMEM void setDelayBeat(float seconds)
+{
+    delayBeatSeconds = seconds;
+    if (currentPatch.DelayEffectSync > 0)
+        groupvec[activeGroupIndex]->setDelayEffectTime(delayTimeMs());
+}
+
+// A beat of MIDI clock. Beats are measured a little early or late, so they are averaged and
+// changes under 0.2% ignored: each change of the delay time is a crossfade. A new tempo is
+// taken at once, when two beats agree on it (one odd beat is a gap in the clock).
+void delayMidiBeat(float seconds)
+{
+    static float average = 0.0f, previous = 0.0f;
+    if (fabsf(seconds - average) < 0.03f * average)
+        average += 0.25f * (seconds - average);
+    else if (fabsf(seconds - previous) < 0.03f * previous)
+        average = seconds;
+    previous = seconds;
+    if (average > 0.0f && fabsf(average - delayBeatSeconds) > 0.002f * delayBeatSeconds)
+        setDelayBeat(average);
+}
+
+// Without MIDI clock the synced delay and LFOs follow the sequencer/arp tempo, also from power on
+// and when a sequence is loaded. After the clock stops, the last tempo is kept until that is
+// changed or the sequencer or arp is started.
+float internalBpmSeen = 0.0f;
+void serviceInternalTempo()
+{
+    if (MIDIClkSignal || currentSequence.bpm == internalBpmSeen || currentSequence.bpm <= 0.0f)
+        return;
+    internalBpmSeen = currentSequence.bpm;
+    setDelayBeat(60.0f / currentSequence.bpm);
+    lfoSyncFreq = currentSequence.bpm / 60.0f;
+    groupvec[activeGroupIndex]->filterMidiClock(lfoSyncFreq * lfoFilterTempoValue);
+    groupvec[activeGroupIndex]->pitchMidiClock(lfoSyncFreq * lfoPitchTempoValue);
+}
+
 FLASHMEM void setSeqTimerPeriod(float bpm)
 {
     currentSequence.bpm = bpm;
@@ -1309,6 +1380,7 @@ FLASHMEM void sequencerStart(boolean cont = false)
     if (!seqMidiSync)
     {
         sequencer_timer.start();
+        internalBpmSeen = 0.0f; // The delay follows this tempo from now on
     }
 }
 
@@ -1457,6 +1529,7 @@ void myMIDIClock()
         {
             lfoSyncFreq = 1000000.0f / beatMicros;
             groupvec[activeGroupIndex]->midiClockBeat(midiBeatCount, beatMicros * 0.000001f);
+            delayMidiBeat(beatMicros * 0.000001f);
         }
         midiClkCount = 0;
     }
@@ -1642,6 +1715,11 @@ FLASHMEM void setCurrentPatchData()
     myControlChange(midiChannel, CCensemblefxdelay, currentPatch.EnsembleEffectDelay);
     myControlChange(midiChannel, CCreverbfxdamping, currentPatch.ReverbEffectDamping);
     myControlChange(midiChannel, CCreverbfxbasscut, currentPatch.ReverbEffectBassCut);
+    myControlChange(midiChannel, CCdelayfxsync, currentPatch.DelayEffectSync);
+    myControlChange(midiChannel, CCdelayfxtime, currentPatch.DelayEffectTime);
+    myControlChange(midiChannel, CCdelayfxfeedback, currentPatch.DelayEffectFeedback);
+    myControlChange(midiChannel, CCdelayfxtone, currentPatch.DelayEffectTone);
+    myControlChange(midiChannel, CCdelayfxmix, currentPatch.DelayEffectMix);
     myControlChange(midiChannel, CCpitchenv, currentPatch.PitchEnv);
     myControlChange(midiChannel, CCvelocitySens, currentPatch.VelocitySensitivity);
     myControlChange(midiChannel, pitchmodwheeldepth, currentPatch.PitchModWheelDepth);
@@ -2990,11 +3068,15 @@ FLASHMEM void buttonCallback(unsigned button_idx, int buttonStatus)
 
             switch (state)
             {
+            // In the order of the signal: ensemble, delay (two pages), reverb
             case State::FXPAGE1:
-                state = State::FXPAGE2; // show FX parameters
+                state = State::FXPAGE3; // show delay parameters
                 break;
-            case State::FXPAGE2:
-                state = State::FXPAGE1; // show FX parameters
+            case State::FXPAGE3:
+                state = State::FXPAGE4; // show delay parameters
+                break;
+            case State::FXPAGE4:
+                state = State::FXPAGE2; // show reverb parameters
                 break;
             default:
                 state = State::FXPAGE1; // show FX parameters
@@ -3007,7 +3089,7 @@ FLASHMEM void buttonCallback(unsigned button_idx, int buttonStatus)
         {
             if (keyboardActive)
                 return;
-            if (state != State::FXPAGE1 && state != State::FXPAGE2)
+            if (state != State::FXPAGE1 && state != State::FXPAGE2 && state != State::FXPAGE3 && state != State::FXPAGE4)
             {
                 // If Back button held, Panic: drop any MIDI waiting to be read, then all notes off
                 midiPanic();
@@ -3350,7 +3432,7 @@ FLASHMEM void CPUMonitor()
         return;
     sincePrint = 0;
 
-    CpuGroup cg_osc, cg_filt, cg_env, cg_vmix, cg_oscfx, cg_dc, cg_lfo, cg_smix, cg_ens, cg_dcf, cg_rev, cg_noise, cg_out;
+    CpuGroup cg_osc, cg_filt, cg_env, cg_vmix, cg_oscfx, cg_dc, cg_lfo, cg_smix, cg_ens, cg_dcf, cg_rev, cg_dly, cg_noise, cg_out;
     for (uint8_t i = 0; i < global.maxVoices(); i++)
     {
         Patch &p = global.Oscillators[i];
@@ -3388,6 +3470,7 @@ FLASHMEM void CPUMonitor()
     cg_ens.add(s.ensemble);
     cg_dcf.add(s.dcOffsetFilter);
     cg_rev.add(global.reverb);
+    cg_dly.add(global.delay);
     cg_noise.add(global.pink);
     cg_noise.add(global.white);
     cg_out.add(global.i2s);
@@ -3419,6 +3502,7 @@ FLASHMEM void CPUMonitor()
     cg_ens.print(F("ensemble"));
     cg_dcf.print(F("dcfilt"));
     cg_rev.print(F("reverb"));
+    cg_dly.print(F("delay"));
     cg_noise.print(F("noise"));
     cg_out.print(F("out"));
     Serial.println();
@@ -3464,6 +3548,7 @@ void loop()
             else
                 MIDIClkSignal = false;
         }
+        serviceInternalTempo();
         crashReportCheck();
         eepromFlushDeferred(); // Settings that were changing, once they've been still
         serviceLEDFlash();

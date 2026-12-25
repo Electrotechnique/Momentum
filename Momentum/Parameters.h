@@ -20,6 +20,9 @@ extern float lfoSyncFreq;
 extern float lfoFilterTempoValue;
 extern float lfoPitchTempoValue;
 
+// Length of a beat for the synced delay, from MIDI clock or the sequencer/arp tempo
+extern float delayBeatSeconds;
+
 // Exponential envelopes
 extern int8_t envTypeAmp;
 extern int8_t envTypeFilt;
@@ -91,6 +94,11 @@ typedef struct PatchStruct
     uint8_t EnsembleEffectDelay = 64;  // 64 = 11.6ms, the original (2-40ms)
     uint8_t ReverbEffectDamping = 64;  // 64 = 0.5
     uint8_t ReverbEffectBassCut = 26;  // 26 = 0.2
+    uint8_t DelayEffectTime = 90;      // 342ms, or 1/4 when synced
+    uint8_t DelayEffectFeedback = 60;  // 45%
+    uint8_t DelayEffectMix = 0;        // Off
+    uint8_t DelayEffectTone = 80;      // 3.3kHz
+    uint8_t DelayEffectSync = 0;       // Off
     uint8_t PitchEnv = 63; // Centre off
     uint8_t VelocitySensitivity = 0;
     uint8_t FilterVelocitySensitivity = 0;
