@@ -1080,10 +1080,12 @@ void displayThread()
 // so an overflow silently corrupted the heap.
 static uint8_t displayThreadStack[DISPLAY_THREAD_STACK] __attribute__((aligned(8)));
 
-// Most display thread stack ever used, in bytes (for CPUMonitor)
+// Most display thread stack ever used, in bytes (for CPUMonitor). TeensyThreads writes a
+// marker over the lowest bytes of the stack (setStackMarker), so the count starts above it.
+#define DISPLAY_STACK_MARKER 4 // bytes
 uint32_t displayStackUsed()
 {
-  uint32_t i = 0;
+  uint32_t i = DISPLAY_STACK_MARKER;
   while (i < DISPLAY_THREAD_STACK && displayThreadStack[i] == DISPLAY_STACK_FILL)
     i++;
   return DISPLAY_THREAD_STACK - i;
