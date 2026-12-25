@@ -46,6 +46,7 @@
 #include "basic_delay.h"
 #include "basic_lfo.h"
 #include "basic_shelvFilter.h"
+#include "reverb_predelay.h"
 
 class AudioEffectPlateReverb : public AudioStream
 {
@@ -108,10 +109,7 @@ public:
     {
         n = constrain(n, 0.0f, 1.0f);
         n = map(n, 0.0f, 1.0f, 0.005f, 0.65f);
-        __disable_irq();
-        in_allp_k = n;
-        loop_allp_k = n;
-        __enable_irq();
+        allp_k_set = n; // update() moves to it smoothly
     }
 
     // Dry/wet mix, 0.0 (dry) - 1.0 (wet), roughly constant energy crossfade
@@ -146,6 +144,14 @@ public:
         __disable_irq();
         LFO_AMPLset = (uint32_t)c;
         __enable_irq();
+    }
+
+    // Delay before the reverb starts, 0 - 100ms
+    void predelay(float ms)
+    {
+        const uint32_t samples = (uint32_t)(constrain(ms, 0.0f, 100.0f) * AUDIO_SAMPLE_RATE_EXACT / 1000.0f + 0.5f);
+        preL.set(samples);
+        preR.set(samples);
     }
 
     bool isInitialized() { return initialized; }
@@ -204,6 +210,8 @@ private:
     float in_allp_out_R; // R allpass chain output
     float loop_allp_k;   // loop allpass coeff (default 0.6)
     float lp_allp_out;
+    volatile float allp_k_set; // diffusion wanted, for both allpass coeffs
+    ReverbPreDelay preL, preR;
     AudioBasicDelay lp_dly1;
     AudioBasicDelay lp_dly2;
     AudioBasicDelay lp_dly3;

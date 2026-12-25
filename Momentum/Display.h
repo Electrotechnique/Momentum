@@ -569,10 +569,14 @@ FLASHMEM void renderFXPage(size_t no)
 {
   if (no == 1)
     renderEnsemblePage();
+  else if (no == 2)
+    renderDelayPage();
+  else if (no == 3)
+    renderDelayPage2();
   else if (no == 4)
     renderReverbPage();
   else
-    renderDelayPage(no);
+    renderReverbPage2();
 }
 
 FLASHMEM void renderSequencerEditPage()
@@ -986,7 +990,7 @@ void displayThread()
       case State::FXPAGE1:
         renderFXPage(1);
         break;
-      case State::FXPAGE2: // Reverb, the last page
+      case State::FXPAGE2: // Reverb
         renderFXPage(4);
         break;
       case State::FXPAGE3: // Delay
@@ -994,6 +998,9 @@ void displayThread()
         break;
       case State::FXPAGE4: // Delay
         renderFXPage(3);
+        break;
+      case State::FXPAGE5: // Reverb
+        renderFXPage(5);
         break;
       case State::SEQUENCEPAGE:
         renderSequencerPage();

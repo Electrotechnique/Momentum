@@ -2012,7 +2012,7 @@ FLASHMEM void renderEnsemblePage()
     c.valid = true;
   }
 
-  renderEditFrame("ENSEMBLE", 4, 1);
+  renderEditFrame("ENSEMBLE", 5, 1);
   tft.drawFastHLine(18, ENS_MID, 287, UI_GRID);
 
   // Delay (TR)
@@ -2090,7 +2090,7 @@ FLASHMEM void renderReverbPage()
     c.valid = true;
   }
 
-  renderEditFrame("REVERB", 4, 4);
+  renderEditFrame("REVERB", 5, 4);
 
   // Tail (BL)
   for (uint8_t i = 0; i < c.n; i++)
@@ -2127,17 +2127,17 @@ FLASHMEM void renderReverbPage()
   renderCorners();
 }
 
-// ---------- Delay pages (FX 2 and 3) ----------
+// ---------- Delay page (FX 2) ----------
 // The echoes as orange bars, spaced by the delay time (BL), left above the line and right below
-// it. A white dashed curve for the feedback (TL). Between DRY and WET: the tempo sync on page 2
-// and the tone on page 3 (TR). The dry/wet bar (BR): the mix goes up to 50:50.
+// it. A white dashed curve for the feedback (TL). Between DRY and WET: the tempo sync
+// (TR). The dry/wet bar (BR): the mix goes up to 50:50.
 
 #define DLY_MID 116
 #define DLY_X0 30
 #define DLY_X1 300
 #define DLY_H 30 // height of the dry signal
 
-FLASHMEM void renderDelayPage(uint8_t page)
+FLASHMEM void renderDelayPage()
 {
   VoiceGroup *g = groupvec[activeGroupIndex];
   const float ms = g->getDelayEffectTime();
@@ -2145,7 +2145,7 @@ FLASHMEM void renderDelayPage(uint8_t page)
   // Spacing: 20ms to the longest, on a log scale
   const float step = 9.0f + 51.0f * constrain(logf(max(ms, 20.0f) / 20.0f) / logf(DELAY_MAX_MS / 20.0f), 0.0f, 1.0f);
 
-  renderEditFrame("DELAY", 4, page);
+  renderEditFrame("DELAY", 5, 2);
 
   tft.drawFastHLine(18, DLY_MID, 287, 0x3A09); // #3A424C
   uiText("L", 18, 96, Arial_8_Bold, UI_DIM);
@@ -2187,14 +2187,141 @@ FLASHMEM void renderDelayPage(uint8_t page)
   uiText(buf, 18, 71, Arial_8_Bold, ENC_BL_COLOUR);
   uiText(String("FEEDBACK ") + encMap[ENC_TL].ValueStr, 304, 71, Arial_8_Bold, ENC_TL_COLOUR, ALIGN_RIGHT);
 
-  // Sync or tone (TR) and mix (BR)
-  if (page == 3)
-    snprintf(buf, sizeof(buf), "TONE %s", encMap[ENC_TR].ValueStr.c_str());
-  else if (currentPatch.DelayEffectSync > 0)
+  // Sync (TR) and mix (BR)
+  if (currentPatch.DelayEffectSync > 0)
     snprintf(buf, sizeof(buf), "SYNC %.1f BPM", 60.0f / delayBeatSeconds);
   else
     snprintf(buf, sizeof(buf), "SYNC OFF");
   renderWetBar(g->getDelayEffectMix() / 2.0f, buf, ENC_TR_COLOUR);
+
+  renderCorners();
+}
+
+// ---------- Delay page 2 (FX 3) and reverb page 2 (FX 5) ----------
+// Quadrants mirroring the encoders.
+
+#define FXQ_N 137     // columns of a quadrant's picture
+#define FXQ_XL 16     // first column, left
+#define FXQ_XR 168    // first column, right
+#define FXQ_TOP 122   // baseline, top quadrants
+#define FXQ_BOT 180   // baseline, bottom quadrants
+
+// A one-pole filter's response, 20Hz - 11kHz: low-pass at hz, or high-pass (0 is off).
+// floorLevel is what is left of the part cut off (a shelf).
+FLASHMEM void renderOnePole(int16_t x0, float hz, bool highPass, float floorLevel, uint16_t colour, uint16_t tint)
+{
+  int16_t y[FXQ_N];
+  for (int16_t i = 0; i < FXQ_N; i++)
+  {
+    const float f = 20.0f * powf(550.0f, i / (float)(FXQ_N - 1));
+    float level = 1.0f;
+    if (hz > 0.0f)
+    {
+      const float r = f / hz;
+      level = 1.0f / sqrtf(1.0f + r * r);
+      if (highPass)
+        level *= r;
+      level = floorLevel + (1.0f - floorLevel) * level;
+    }
+    // 24dB from top to bottom
+    const float db = 20.0f * log10f(max(level, 0.001f));
+    y[i] = FXQ_TOP - (int16_t)lroundf(30.0f * max(1.0f + db / 24.0f, 0.0f));
+  }
+  uiAreaFill(x0, y, FXQ_N, FXQ_TOP, tint);
+  uiCurve(x0, y, FXQ_N, colour, true);
+}
+
+// Two sines a quarter cycle apart (the two sides), as high as the modulation is deep
+FLASHMEM void renderModWaves(int16_t x0, float depth, uint16_t dim, uint16_t colour)
+{
+  const int16_t mid = 162;
+  tft.drawFastHLine(x0, mid, FXQ_N, UI_GRID);
+  int16_t a[FXQ_N], b[FXQ_N];
+  for (int16_t i = 0; i < FXQ_N; i++)
+  {
+    const float p = 2.0f * TWO_PI * i / (FXQ_N - 1);
+    a[i] = mid - (int16_t)lroundf(16.0f * depth * sinf(p));
+    b[i] = mid - (int16_t)lroundf(16.0f * depth * cosf(p));
+  }
+  uiCurve(x0, b, FXQ_N, dim, false);
+  uiCurve(x0, a, FXQ_N, colour, true);
+}
+
+FLASHMEM void renderDelayPage2()
+{
+  renderEditFrame("DELAY", 5, 3);
+  renderQuadrants();
+
+  // Low cut (TL) and tone (TR) of every echo
+  const float cut = delayLowCutHz(currentPatch.DelayEffectLowCut);
+  uiText(String("LOW CUT ") + encMap[ENC_TL].ValueStr, 16, 73, Arial_8_Bold, cut > 0.0f ? ENC_TL_COLOUR : UI_DIM);
+  renderOnePole(FXQ_XL, cut, true, 0.0f, ENC_TL_COLOUR, ENC_TL_TINT);
+  const float hz = delayToneHz(currentPatch.DelayEffectTone);
+  uiText(String("TONE ") + encMap[ENC_TR].ValueStr, 304, 73, Arial_8_Bold, ENC_TR_COLOUR, ALIGN_RIGHT);
+  renderOnePole(FXQ_XR, hz >= 10000.0f ? 0.0f : hz, false, 0.0f, ENC_TR_COLOUR, ENC_TR_TINT);
+
+  // Modulation (BL)
+  const uint8_t mod = currentPatch.DelayEffectMod & 127;
+  uiText(String("MOD ") + encMap[ENC_BL].ValueStr, 16, 133, Arial_8_Bold, mod ? ENC_BL_COLOUR : UI_DIM);
+  renderModWaves(FXQ_XL, mod / 127.0f, 0x7A60, ENC_BL_COLOUR); // #7A4F00
+
+  // Width (BR): the echoes either side of the centre, getting quieter downwards
+  const float width = (currentPatch.DelayEffectWidth & 127) / 127.0f;
+  uiText(String("WIDTH ") + encMap[ENC_BR].ValueStr, 304, 133, Arial_8_Bold, ENC_BR_COLOUR, ALIGN_RIGHT);
+  const int16_t centre = 236;
+  tft.drawFastVLine(centre, 147, 33, UI_DIM);
+  uiText("L", 168, 158, Arial_8_Bold, UI_DIM);
+  uiText("R", 304, 158, Arial_8_Bold, UI_DIM, ALIGN_RIGHT);
+  for (uint8_t i = 0; i < 4; i++)
+  {
+    const int16_t w = 14 - 3 * i;
+    const int16_t x = centre + (int16_t)lroundf((i % 2 ? 44.0f : -44.0f) * width);
+    uiFillRect(x - w / 2, 148 + i * 8, w, 5, ENC_BR_COLOUR);
+  }
+
+  renderCorners();
+}
+
+FLASHMEM void renderReverbPage2()
+{
+  renderEditFrame("REVERB", 5, 5);
+  renderQuadrants();
+
+  // Diffusion (TL): few strong reflections, filling in to a smooth tail
+  const float diff = (currentPatch.ReverbEffectDiffusion & 127) / 127.0f;
+  uiText(String("DIFFUSION ") + encMap[ENC_TL].ValueStr, 16, 73, Arial_8_Bold, ENC_TL_COLOUR);
+  for (uint8_t i = 0; i < 34; i++)
+  {
+    const float h = 32.0f * expf(-1.8f * i / 34.0f) * (i % 5 == 0 ? 1.0f : 0.9f * diff);
+    const int16_t hh = (int16_t)lroundf(h);
+    if (hh > 0)
+      uiFillRect(FXQ_XL + i * 4, FXQ_TOP - hh, 2, hh, ENC_TL_COLOUR);
+  }
+  tft.drawFastHLine(FXQ_XL, FXQ_TOP, FXQ_N, UI_GRID);
+
+  // Tone (TR): the shelf of the reverb's output filter, about 740Hz
+  uiText(String("TONE ") + encMap[ENC_TR].ValueStr, 304, 73, Arial_8_Bold, ENC_TR_COLOUR, ALIGN_RIGHT);
+  renderOnePole(FXQ_XR, 740.0f, false, reverbTone(currentPatch.ReverbEffectTone), ENC_TR_COLOUR, ENC_TR_TINT);
+
+  // Pre-delay (BL): the note, the gap, then the reverb
+  const float ms = reverbPreDelayMs(currentPatch.ReverbEffectPreDelay);
+  uiText(String("PRE-DELAY ") + encMap[ENC_BL].ValueStr, 16, 133, Arial_8_Bold, ENC_BL_COLOUR);
+  uiFillRect(FXQ_XL, FXQ_BOT - 32, 3, 32, ILI9341_WHITE);
+  const int16_t start = FXQ_XL + 5 + (int16_t)lroundf(ms * 0.7f);
+  if (start > FXQ_XL + 10)
+    tft.drawFastHLine(FXQ_XL + 5, FXQ_BOT - 16, start - FXQ_XL - 7, ENC_BL_COLOUR);
+  for (int16_t x = start; x + 2 <= FXQ_XL + FXQ_N; x += 4)
+  {
+    const int16_t h = (int16_t)lroundf(26.0f * expf(-(x - start) / 40.0f));
+    if (h > 0)
+      uiFillRect(x, FXQ_BOT - h, 2, h, ENC_BL_COLOUR);
+  }
+  tft.drawFastHLine(FXQ_XL, FXQ_BOT, FXQ_N, UI_GRID);
+
+  // Modulation (BR)
+  const uint8_t mod = currentPatch.ReverbEffectMod & 127;
+  uiText(String("MOD ") + encMap[ENC_BR].ValueStr, 304, 133, Arial_8_Bold, mod ? ENC_BR_COLOUR : UI_DIM, ALIGN_RIGHT);
+  renderModWaves(FXQ_XR, mod / 127.0f, 0x7BC0, ENC_BR_COLOUR); // #7A7A00
 
   renderCorners();
 }

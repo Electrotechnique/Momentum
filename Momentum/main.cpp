@@ -1176,6 +1176,48 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         // The time knob now shows a note division, or ms
         setEncValue(CCdelayfxtime, currentPatch.DelayEffectTime, delayTimeStr());
         break;
+    case CCdelayfxlowcut:
+        currentPatch.DelayEffectLowCut = value;
+        groupvec[activeGroupIndex]->setDelayEffectLowCut(delayLowCutHz(value));
+        if (!setEncValue(CCdelayfxlowcut, value, delayLowCutStr()))
+            showCurrentParameterOverlay(ParameterStrMap[CCdelayfxlowcut], delayLowCutStr());
+        break;
+    case CCdelayfxmod:
+        currentPatch.DelayEffectMod = value;
+        groupvec[activeGroupIndex]->setDelayEffectMod(delayMod(value));
+        if (!setEncValue(CCdelayfxmod, value, percentStr(currentPatch.DelayEffectMod)))
+            showCurrentParameterOverlay(ParameterStrMap[CCdelayfxmod], percentStr(currentPatch.DelayEffectMod));
+        break;
+    case CCdelayfxwidth:
+        currentPatch.DelayEffectWidth = value;
+        groupvec[activeGroupIndex]->setDelayEffectWidth(value / 127.0f);
+        if (!setEncValue(CCdelayfxwidth, value, percentStr(currentPatch.DelayEffectWidth)))
+            showCurrentParameterOverlay(ParameterStrMap[CCdelayfxwidth], percentStr(currentPatch.DelayEffectWidth));
+        break;
+    case CCreverbfxpredelay:
+        currentPatch.ReverbEffectPreDelay = value;
+        groupvec[activeGroupIndex]->setReverbEffectPreDelay(reverbPreDelayMs(value));
+        if (!setEncValue(CCreverbfxpredelay, value, reverbPreDelayStr()))
+            showCurrentParameterOverlay(ParameterStrMap[CCreverbfxpredelay], reverbPreDelayStr());
+        break;
+    case CCreverbfxtone:
+        currentPatch.ReverbEffectTone = value;
+        groupvec[activeGroupIndex]->setReverbEffectTone(reverbTone(value));
+        if (!setEncValue(CCreverbfxtone, value, percentStr(currentPatch.ReverbEffectTone)))
+            showCurrentParameterOverlay(ParameterStrMap[CCreverbfxtone], percentStr(currentPatch.ReverbEffectTone));
+        break;
+    case CCreverbfxmod:
+        currentPatch.ReverbEffectMod = value;
+        groupvec[activeGroupIndex]->setReverbEffectMod(reverbMod(value));
+        if (!setEncValue(CCreverbfxmod, value, reverbModStr()))
+            showCurrentParameterOverlay(ParameterStrMap[CCreverbfxmod], reverbModStr());
+        break;
+    case CCreverbfxdiffusion:
+        currentPatch.ReverbEffectDiffusion = value;
+        groupvec[activeGroupIndex]->setReverbEffectDiffusion(value / 127.0f);
+        if (!setEncValue(CCreverbfxdiffusion, value, percentStr(currentPatch.ReverbEffectDiffusion)))
+            showCurrentParameterOverlay(ParameterStrMap[CCreverbfxdiffusion], percentStr(currentPatch.ReverbEffectDiffusion));
+        break;
     case CCallnotesoff:
         groupvec[activeGroupIndex]->allNotesOff();
         break;
@@ -1720,6 +1762,13 @@ FLASHMEM void setCurrentPatchData()
     myControlChange(midiChannel, CCdelayfxfeedback, currentPatch.DelayEffectFeedback);
     myControlChange(midiChannel, CCdelayfxtone, currentPatch.DelayEffectTone);
     myControlChange(midiChannel, CCdelayfxmix, currentPatch.DelayEffectMix);
+    myControlChange(midiChannel, CCdelayfxlowcut, currentPatch.DelayEffectLowCut);
+    myControlChange(midiChannel, CCdelayfxmod, currentPatch.DelayEffectMod);
+    myControlChange(midiChannel, CCdelayfxwidth, currentPatch.DelayEffectWidth);
+    myControlChange(midiChannel, CCreverbfxpredelay, currentPatch.ReverbEffectPreDelay);
+    myControlChange(midiChannel, CCreverbfxtone, currentPatch.ReverbEffectTone);
+    myControlChange(midiChannel, CCreverbfxmod, currentPatch.ReverbEffectMod);
+    myControlChange(midiChannel, CCreverbfxdiffusion, currentPatch.ReverbEffectDiffusion);
     myControlChange(midiChannel, CCpitchenv, currentPatch.PitchEnv);
     myControlChange(midiChannel, CCvelocitySens, currentPatch.VelocitySensitivity);
     myControlChange(midiChannel, pitchmodwheeldepth, currentPatch.PitchModWheelDepth);
@@ -2557,12 +2606,13 @@ FLASHMEM void flushMidiInput()
     midiDiscard = false;
 }
 
-// Panic: drop any MIDI waiting to be read, then silence all voices at once
+// Panic: drop any MIDI waiting to be read, then silence all voices and the delay's echoes
 FLASHMEM void midiPanic()
 {
     flushMidiInput();
     AudioNoInterrupts();
     groupvec[activeGroupIndex]->panic();
+    global.delay.clear();
     AudioInterrupts();
     showCurrentParameterOverlay(F("Panic"), F("All notes off"));
 }
@@ -3068,7 +3118,7 @@ FLASHMEM void buttonCallback(unsigned button_idx, int buttonStatus)
 
             switch (state)
             {
-            // In the order of the signal: ensemble, delay (two pages), reverb
+            // In the order of the signal: ensemble, delay (two pages), reverb (two pages)
             case State::FXPAGE1:
                 state = State::FXPAGE3; // show delay parameters
                 break;
@@ -3077,6 +3127,9 @@ FLASHMEM void buttonCallback(unsigned button_idx, int buttonStatus)
                 break;
             case State::FXPAGE4:
                 state = State::FXPAGE2; // show reverb parameters
+                break;
+            case State::FXPAGE2:
+                state = State::FXPAGE5; // show reverb parameters
                 break;
             default:
                 state = State::FXPAGE1; // show FX parameters
@@ -3089,7 +3142,7 @@ FLASHMEM void buttonCallback(unsigned button_idx, int buttonStatus)
         {
             if (keyboardActive)
                 return;
-            if (state != State::FXPAGE1 && state != State::FXPAGE2 && state != State::FXPAGE3 && state != State::FXPAGE4)
+            if (state != State::FXPAGE1 && state != State::FXPAGE2 && state != State::FXPAGE3 && state != State::FXPAGE4 && state != State::FXPAGE5)
             {
                 // If Back button held, Panic: drop any MIDI waiting to be read, then all notes off
                 midiPanic();

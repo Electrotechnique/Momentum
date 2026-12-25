@@ -118,7 +118,7 @@ FLASHMEM String getPatchName(File file)
   // Allocate a temporary JsonDocument
   // Don't forget to change the capacity to match your requirements.
   // Use https://arduinojson.org/v6/assistant to compute the capacity.
-  // A patch takes about 2000 bytes (16 a value, plus the names of the values)
+  // A patch takes about 2300 bytes (16 a value, plus the names of the values)
   StaticJsonDocument<3072> doc;
 
   // Deserialize the JSON document
@@ -334,7 +334,7 @@ FLASHMEM boolean loadPatch(uint8_t bank, uint32_t filename)
   // Allocate a temporary JsonDocument
   // Don't forget to change the capacity to match your requirements.
   // Use https://arduinojson.org/v6/assistant to compute the capacity.
-  // A patch takes about 2000 bytes (16 a value, plus the names of the values)
+  // A patch takes about 2300 bytes (16 a value, plus the names of the values)
   StaticJsonDocument<3072> doc;
 
   // Deserialize the JSON document
@@ -418,10 +418,17 @@ FLASHMEM boolean loadPatch(uint8_t bank, uint32_t filename)
   currentPatch.ReverbEffectDamping = doc["ReverbEffectDamping"] | 64;
   currentPatch.ReverbEffectBassCut = doc["ReverbEffectBassCut"] | 26;
   currentPatch.DelayEffectTime = doc["DelayEffectTime"] | 90;
-  currentPatch.DelayEffectFeedback = doc["DelayEffectFeedback"] | 60;
+  currentPatch.DelayEffectFeedback = doc["DelayEffectFeedback"] | 42;
   currentPatch.DelayEffectMix = doc["DelayEffectMix"] | 0; // Off, so older patches sound the same
   currentPatch.DelayEffectTone = doc["DelayEffectTone"] | 80;
   currentPatch.DelayEffectSync = doc["DelayEffectSync"] | 0;
+  currentPatch.DelayEffectLowCut = doc["DelayEffectLowCut"] | 0;
+  currentPatch.DelayEffectMod = doc["DelayEffectMod"] | 0;
+  currentPatch.DelayEffectWidth = doc["DelayEffectWidth"] | 127;
+  currentPatch.ReverbEffectPreDelay = doc["ReverbEffectPreDelay"] | 0;
+  currentPatch.ReverbEffectTone = doc["ReverbEffectTone"] | 89;
+  currentPatch.ReverbEffectMod = doc["ReverbEffectMod"] | 64;
+  currentPatch.ReverbEffectDiffusion = doc["ReverbEffectDiffusion"] | 127;
   currentPatch.FilterEnvShape = doc["FilterEnvShape"];
   currentPatch.AmpEnvShape = doc["AmpEnvShape"];
   currentPatch.GlideShape = doc["GlideShape"];
@@ -544,6 +551,13 @@ FLASHMEM boolean savePatch(uint8_t bankIndex, uint8_t index)
   doc["DelayEffectMix"] = currentPatch.DelayEffectMix;
   doc["DelayEffectTone"] = currentPatch.DelayEffectTone;
   doc["DelayEffectSync"] = currentPatch.DelayEffectSync;
+  doc["DelayEffectLowCut"] = currentPatch.DelayEffectLowCut;
+  doc["DelayEffectMod"] = currentPatch.DelayEffectMod;
+  doc["DelayEffectWidth"] = currentPatch.DelayEffectWidth;
+  doc["ReverbEffectPreDelay"] = currentPatch.ReverbEffectPreDelay;
+  doc["ReverbEffectTone"] = currentPatch.ReverbEffectTone;
+  doc["ReverbEffectMod"] = currentPatch.ReverbEffectMod;
+  doc["ReverbEffectDiffusion"] = currentPatch.ReverbEffectDiffusion;
   doc["FilterEnvShape"] = currentPatch.FilterEnvShape;
   doc["AmpEnvShape"] = currentPatch.AmpEnvShape;
   doc["GlideShape"] = currentPatch.GlideShape;

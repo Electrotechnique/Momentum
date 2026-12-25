@@ -95,10 +95,17 @@ typedef struct PatchStruct
     uint8_t ReverbEffectDamping = 64;  // 64 = 0.5
     uint8_t ReverbEffectBassCut = 26;  // 26 = 0.2
     uint8_t DelayEffectTime = 90;      // 342ms, or 1/4 when synced
-    uint8_t DelayEffectFeedback = 60;  // 45%
+    uint8_t DelayEffectFeedback = 42;  // 45%
     uint8_t DelayEffectMix = 0;        // Off
     uint8_t DelayEffectTone = 80;      // 3.3kHz
     uint8_t DelayEffectSync = 0;       // Off
+    uint8_t DelayEffectLowCut = 0;     // Off
+    uint8_t DelayEffectMod = 0;        // Off
+    uint8_t DelayEffectWidth = 127;    // Full ping-pong
+    uint8_t ReverbEffectPreDelay = 0;  // None
+    uint8_t ReverbEffectTone = 89;     // 70%, the previous fixed setting
+    uint8_t ReverbEffectMod = 64;      // The previous fixed setting
+    uint8_t ReverbEffectDiffusion = 127;// Full, the previous fixed setting
     uint8_t PitchEnv = 63; // Centre off
     uint8_t VelocitySensitivity = 0;
     uint8_t FilterVelocitySensitivity = 0;

@@ -235,5 +235,6 @@ typedef enum State
   FIRMWARECONFIRM,       // Firmware file found on the SD card: update or cancel
   FIRMWAREINSTALL,       // Copying the new firmware into place (no screen updates after this)
   FXPAGE3,               // FX parameters: delay (at the end so the other states keep their numbers)
-  FXPAGE4                // FX parameters: delay
+  FXPAGE4,               // FX parameters: delay 2
+  FXPAGE5                // FX parameters: reverb 2
 } State;

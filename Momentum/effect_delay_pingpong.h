@@ -9,7 +9,8 @@
 #include "pingpong_delay.h"
 
 #define DELAY_HALF_RATE (AUDIO_SAMPLE_RATE_EXACT / 2.0f)
-#define DELAY_MAX_MS (PingPongDelay::LINE_SIZE * 1000.0f / DELAY_HALF_RATE) // 1114ms
+#define DELAY_MAX_MS (PingPongDelay::MAX_DELAY * 1000.0f / DELAY_HALF_RATE) // 1108ms
+#define DELAY_MOD_HZ 0.7f
 
 class AudioEffectDelayPingPong : public AudioStream
 {
@@ -21,6 +22,7 @@ public:
     if (left && right)
     {
       core.init(left, right);
+      core.setModRate(DELAY_MOD_HZ / DELAY_HALF_RATE);
       initialized = true;
     }
     else
@@ -32,10 +34,18 @@ public:
 
   // Time from one echo to the next (left to right)
   void time(float ms) { core.setDelay((uint32_t)(ms * DELAY_HALF_RATE / 1000.0f + 0.5f)); }
-  // Level of each echo compared with the one before, 0.0 - 0.95
-  void feedback(float f) { core.setFeedback(constrain(f, 0.0f, 0.95f)); }
+  // Level of each echo compared with the one before, 0.0 - 0.99
+  void feedback(float f) { core.setFeedback(constrain(f, 0.0f, 0.99f)); }
   // Low-pass on every echo, in Hz. 10kHz and up is open.
   void tone(float hz) { core.setTone(hz >= 10000.0f ? 1.0f : 1.0f - expf(-TWO_PI * hz / DELAY_HALF_RATE)); }
+  // High-pass on every echo, in Hz. 0 is off.
+  void lowCut(float hz) { core.setLowCut(hz <= 0.0f ? 0.0f : 1.0f - expf(-TWO_PI * hz / DELAY_HALF_RATE)); }
+  // Slow movement of the delay time, 0.0 - 1.0 (+/-3ms)
+  void modulation(float m) { core.setModDepth(m * PingPongDelay::MAX_MOD); }
+  // 0.0 mono - 1.0 full ping-pong
+  void width(float w) { core.setWidth(constrain(w, 0.0f, 1.0f)); }
+  // Silence the echoes
+  void clear() { core.clear(); }
   // 0.0 dry - 1.0 wet
   void mix(float m)
   {

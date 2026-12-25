@@ -62,6 +62,13 @@
 #define CCdelayfxmix 117         // Delay mix
 #define CCdelayfxtone 118        // Delay tone (low-pass on the echoes)
 #define CCdelayfxsync 119        // Delay tempo sync Off/On
+#define CCdelayfxlowcut 52       // Delay Low Cut
+#define CCdelayfxmod 53          // Delay Mod
+#define CCdelayfxwidth 54        // Delay Width
+#define CCreverbfxpredelay 55    // Pre-delay
+#define CCreverbfxtone 56        // Reverb Tone
+#define CCreverbfxmod 57         // Reverb Mod
+#define CCreverbfxdiffusion 58   // Diffusion
 #define CCallnotesoff 123        // Panic button includes sound off
 #define CCmonomode 126
 
