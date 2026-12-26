@@ -101,6 +101,8 @@ private:
     float pitchLfoRate;
     float pitchModWheelDepth;
     float filterModWheelDepth;
+    float pitchModWheelAmount = 0.0f;  // Added to the pitch LFO amount
+    float filterModWheelAmount = 0.0f; // Added to the cutoff, in Hz
     float ensembleEffectAmount;
     float ensembleEffectMix;
     float reverbEffectTime;
@@ -424,6 +426,16 @@ public:
         shared.pwb.amplitude(pwB_Adj);
     }
 
+    // PWM level. Kept here as well as set on the mixer, as changing the source or rate sets it again
+    void setPwmAmtA(float value)
+    {
+        pwmAmtA = value;
+        if (pwmSourceA == PWMSOURCELFO)
+            this->setPwmMixerALFO(pwmAmtA);
+        else if (pwmSourceA == PWMSOURCEFENV)
+            this->setPwmMixerAFEnv(pwmAmtA);
+    }
+
     void setPWMSourceA(uint8_t value)
     {
         pwmSourceA = value;
@@ -448,6 +460,16 @@ public:
         }
     }
 
+    // PWM level. Kept here as well as set on the mixer, as changing the source or rate sets it again
+    void setPwmAmtB(float value)
+    {
+        pwmAmtB = value;
+        if (pwmSourceB == PWMSOURCELFO)
+            this->setPwmMixerBLFO(pwmAmtB);
+        else if (pwmSourceB == PWMSOURCEFENV)
+            this->setPwmMixerBFEnv(pwmAmtB);
+    }
+
     void setPWMSourceB(uint8_t value)
     {
         pwmSourceB = value;
@@ -470,12 +492,6 @@ public:
             this->setPwmMixerBLFO(0);  // Set LFO mod to zero
             this->setPwmMixerBFEnv(0); // Set filter mod zero
         }
-    }
-
-    void setWaveformMixerLevel(int channel, float level)
-    {
-        waveformLevels[channel] = level;
-        applyWaveformMixerLevels();
     }
 
     // Scale the oscillator and noise channels together so their sum can't clip the mixer
@@ -521,106 +537,66 @@ public:
 
     void setOscLevelA(float value)
     {
-        if (oscFX == OSCFXXMOD)
-        {
-            value < 0.01f ? oscLevelA = 0.01f : oscLevelA = value;
-        }
-        else
-        {
-            oscLevelA = value;
-        }
-        switch (oscFX)
-        {
-        case OSCFXXOR:                                                // XOR
-            setWaveformMixerLevel(0, oscLevelA);                      // Osc 1 (A)
-            setWaveformMixerLevel(3, (oscLevelA + oscLevelB) / 2.0f); // oscFX XOR level
-            break;
-        case OSCFXXMOD: // XMod
-            setOscModMixerB(3, 1 - oscLevelA);
-            break;
-        case OSCFXOFF:                           // None
-            setOscModMixerA(3, 0);               // Feed from Osc 2 (B)
-            setWaveformMixerLevel(0, oscLevelA); // Osc 1 (A)
-            setWaveformMixerLevel(3, 0);         // XOR
-            break;
-        }
+        oscLevelA = value;
+        applyOscLevels();
     }
 
     void setOscLevelB(float value)
     {
-        if (oscFX == OSCFXXMOD)
-        {
-            value < 0.01f ? oscLevelB = 0.01f : oscLevelB = value;
-        }
-        else
-        {
-            oscLevelB = value;
-        }
-
-        switch (oscFX)
-        {
-        case OSCFXXOR:                                                // XOR
-            setWaveformMixerLevel(1, oscLevelB);                      // Osc 2 (B)
-            setWaveformMixerLevel(3, (oscLevelA + oscLevelB) / 2.0f); // oscFX XOR level
-            break;
-        case OSCFXXMOD:                        // XMod
-            setOscModMixerA(3, 1 - oscLevelB); // Feed from Osc 2 (B)
-            break;
-        case OSCFXOFF:                           // None
-            setOscModMixerB(3, 0);               // Feed from Osc 1 (A)
-            setWaveformMixerLevel(1, oscLevelB); // Osc 2 (B)
-            setWaveformMixerLevel(3, 0);         // XOR
-            break;
-        }
+        oscLevelB = value;
+        applyOscLevels();
     }
 
     void setOscFX(uint8_t value)
     {
         oscFX = value;
+        setOscFXCombineMode(oscFX == OSCFXXOR ? AudioEffectDigitalCombine::XOR : AudioEffectDigitalCombine::OFF);
+        applyOscLevels();
+    }
 
-        if (oscFX == 2)
+    // Set everything that depends on the osc levels and the osc effect. All of it, every time, so
+    // the sound doesn't depend on the effect or patch before, or the order things were changed in
+    void applyOscLevels()
+    {
+        float feedA = 0.0f; // Osc 2 (B) modulating Osc 1 (A)
+        float feedB = 0.0f; // Osc 1 (A) modulating Osc 2 (B)
+        switch (oscFX)
         {
-            // if (oscLevelA == 1.0f && oscLevelB <= 1.0f)
-            if (oscLevelA > oscLevelB)
-            {
-                setOscModMixerA(3, 1 - oscLevelB); // Feed from Osc 2 (B)
-                setWaveformMixerLevel(0, ONE);     // Osc 1 (A)
-                setWaveformMixerLevel(1, 0);       // Osc 2 (B)
-            }
+        case OSCFXXMOD:
+        {
+            // The louder oscillator is heard, and the other modulates it by 1 - its level
+            const bool carrierA = oscLevelA > oscLevelB;
+            waveformLevels[0] = carrierA ? ONE : 0.0f;
+            waveformLevels[1] = carrierA ? 0.0f : ONE;
+            waveformLevels[3] = 0.0f;
+            // Not quite full: avoids problems with noise
+            if (carrierA)
+                feedA = 1.0f - max(oscLevelB, 0.01f);
             else
-            {
-                setOscModMixerB(3, 1 - oscLevelA); // Feed from Osc 1 (A)
-                setWaveformMixerLevel(0, 0);       // Osc 1 (A)
-                setWaveformMixerLevel(1, ONE);     // Osc 2 (B)
-            }
-            // Set XOR type off
-            setOscFXCombineMode(AudioEffectDigitalCombine::OFF);
-            setWaveformMixerLevel(3, 0); // XOR
+                feedB = 1.0f - max(oscLevelA, 0.01f);
+            break;
         }
-        else if (oscFX == 1)
-        {
-            setOscModMixerA(3, 0); // XMod off
-            setOscModMixerB(3, 0); // XMod off
-            // XOR 'Ring Mod' type effect
-            setOscFXCombineMode(AudioEffectDigitalCombine::XOR);
-            setWaveformMixerLevel(3, (oscLevelA + oscLevelB) / 2.0f); // XOR on
+        case OSCFXXOR: // 'Ring Mod' type effect
+            waveformLevels[0] = oscLevelA;
+            waveformLevels[1] = oscLevelB;
+            waveformLevels[3] = (oscLevelA + oscLevelB) / 2.0f;
+            break;
+        default: // Off
+            waveformLevels[0] = oscLevelA;
+            waveformLevels[1] = oscLevelB;
+            waveformLevels[3] = 0.0f;
+            break;
         }
-        else
-        {
-            setOscModMixerA(3, 0);                               // XMod off
-            setOscModMixerB(3, 0);                               // XMod off
-            setOscFXCombineMode(AudioEffectDigitalCombine::OFF); // Set XOR type off
-            setWaveformMixerLevel(0, oscLevelA);                 // Osc 1 (A)
-            setWaveformMixerLevel(1, oscLevelB);                 // Osc 2 (B)
-            setWaveformMixerLevel(3, 0);                         // XOR off
-        }
+        setOscModMixerA(3, feedA);
+        setOscModMixerB(3, feedB);
+        applyWaveformMixerLevels();
     }
 
     void setCutoff(float value)
     {
         this->cutoff = value;
 
-        VG_FOR_EACH_OSC(filter_.frequency(value))
+        VG_FOR_EACH_OSC(filter_.frequency(cutoff + filterModWheelAmount))
 
         // float filterOctave = 0.0;
         // // Altering filterOctave to give more cutoff width for deeper bass, but sharper cutoff at higher frequncies
@@ -753,7 +729,8 @@ public:
 
     void setFilterModWheelAmount(float value)
     {
-        VG_FOR_EACH_OSC(filter_.frequency(value + cutoff))
+        filterModWheelAmount = value;
+        VG_FOR_EACH_OSC(filter_.frequency(cutoff + filterModWheelAmount))
     }
 
     void setFilterLfoRetrig(bool value)
@@ -823,7 +800,7 @@ public:
     void setPitchLfoAmount(float value)
     {
         pitchLfoAmount = value;
-        shared.pitchLfo.amplitude(value);
+        shared.pitchLfo.amplitude(pitchLfoAmount + pitchModWheelAmount);
     }
 
     void setPitchLfoRate(float value)
@@ -834,7 +811,8 @@ public:
 
     void setPitchModWheelAmount(float value)
     {
-        shared.pitchLfo.amplitude(value + pitchLfoAmount);
+        pitchModWheelAmount = value;
+        shared.pitchLfo.amplitude(pitchLfoAmount + pitchModWheelAmount);
     }
 
     void setPitchModWheelDepth(float value)
@@ -1006,18 +984,15 @@ public:
         setWhiteNoiseLevel(whiteLevel);
     }
 
+    // Set the rate after changing either of these: it is a division of the tempo, or Hz
     void setFilterLfoMidiClockSync(bool value)
     {
         filterLfoMidiClockSync = value;
-        shared.filterLfo.frequency(lfoSyncFreq * lfoFilterTempoValue);
-        // filterMidiClock(lfoSyncFreq * lfoFilterTempoValue);
     }
 
     void setPitchLfoMidiClockSync(bool value)
     {
         pitchLFOMidiClockSync = value;
-        shared.pitchLfo.frequency(lfoSyncFreq * lfoPitchTempoValue);
-        pitchMidiClock(lfoSyncFreq * lfoPitchTempoValue);
     }
 
     inline uint8_t unisonNotes()
@@ -1417,6 +1392,10 @@ private:
         if (filterLfoRetrig)
         {
             shared.filterLfo.sync();
+        }
+        if (pitchLfoRetrig)
+        {
+            shared.pitchLfo.sync();
         }
 
         switch (this->_params.unisonMode)

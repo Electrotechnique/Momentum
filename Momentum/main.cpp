@@ -24,7 +24,7 @@
 ------------------------------------------------
             ELECTROTECHNIQUE MOMENTUM
   Teensy MicroMod based Synthesizer - 12 voices
-  Firmware Rev 2.30
+  Firmware Rev 2.31
 ------------------------------------------------
 
   Arduino IDE Tools Settings:
@@ -464,6 +464,49 @@ void myPitchBend(byte channel, int bend)
     groupvec[activeGroupIndex]->pitchBend(bend * currentPatch.PitchBend * DIV12xDIV8192);
 }
 
+// Set the LFO's rate from the patch: a division of the tempo when synced, otherwise Hz. Returns
+// the text for the rate.
+FLASHMEM String updatePitchLfoRate()
+{
+    VoiceGroup *g = groupvec[activeGroupIndex];
+    const uint8_t value = currentPatch.PitchLFORate;
+    if (g->getPitchLfoMidiClockSync())
+    {
+        // TODO: Multitimbral - MIDI Tempo stuff remains global?
+        lfoPitchTempoValue = LFOTEMPO[value];
+        g->setPitchLfoRate(lfoSyncFreq * LFOTEMPO[value]);
+        return LFOTEMPOSTR[value];
+    }
+    const float rate = LFOMAXRATE * POWER[value];
+    g->setPitchLfoRate(rate);
+    return String(rate) + F(" Hz");
+}
+
+FLASHMEM String updateFilterLfoRate()
+{
+    VoiceGroup *g = groupvec[activeGroupIndex];
+    const uint8_t value = currentPatch.FilterLFORate;
+    if (g->getFilterLfoMidiClockSync())
+    {
+        // TODO: Multitimbral - MIDI Tempo stuff remains global?
+        lfoFilterTempoValue = LFOTEMPO[value];
+        g->setFilterLfoRate(lfoSyncFreq * LFOTEMPO[value]);
+        return LFOTEMPOSTR[value];
+    }
+    const float rate = LFOMAXRATE * POWER[value];
+    g->setFilterLfoRate(rate);
+    return String(rate) + F(" Hz");
+}
+
+// Pitch LFO and filter cutoff amount from the mod wheel. The position is kept, so the amounts can
+// follow a change of depth, including one from loading a patch
+uint8_t modWheel = 0;
+FLASHMEM void applyModWheel()
+{
+    groupvec[activeGroupIndex]->setPitchModWheelAmount(POWER[modWheel] * currentPatch.PitchModWheelDepth / 10.0f);
+    groupvec[activeGroupIndex]->setFilterModWheelAmount(LINEAR[modWheel] * currentPatch.FilterModWheelDepth * 120.0f);
+}
+
 // MIDI CC
 FLASHMEM void myControlChange(byte channel, byte control, byte value)
 {
@@ -606,7 +649,9 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
             if (!setEncValue(CCpwmSourceA, value, F("LFO")))
                 showCurrentParameterOverlay(ParameterStrMap[CCpwmSourceA] + String(" Osc 1"), F("LFO"));
             // Turn on rate control
-            setEncValue(true, CCpwmRateA, currentPatch.PWMRateA, String(PWMRATE[currentPatch.PWMRateA]) + F("Hz"), CCpwmRateA);
+            setEncValue(true, CCpwmRateA, currentPatch.PWMRateA, pwmRateStr(currentPatch.PWMRateA), CCpwmRateA);
+            // Turn on pwm amt control
+            setEncValue(true, CCpwmAmtA, currentPatch.PWMA_Amount, String(LINEAR[currentPatch.PWMA_Amount]), CCpwmAmtA);
             setEncInactive(CCpwA);
         }
         else if (value == PWMSOURCEFENV)
@@ -643,7 +688,9 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
             if (!setEncValue(CCpwmSourceB, value, F("LFO")))
                 showCurrentParameterOverlay(ParameterStrMap[CCpwmSourceB] + String(" Osc 2"), F("LFO"));
             // Turn on rate control
-            setEncValue(true, CCpwmRateB, currentPatch.PWMRateB, String(PWMRATE[currentPatch.PWMRateB]) + F("Hz"), CCpwmRateB);
+            setEncValue(true, CCpwmRateB, currentPatch.PWMRateB, pwmRateStr(currentPatch.PWMRateB), CCpwmRateB);
+            // Turn on pwm amt control
+            setEncValue(true, CCpwmAmtB, currentPatch.PWMB_Amount, String(LINEAR[currentPatch.PWMB_Amount]), CCpwmAmtB);
             setEncInactive(CCpwB);
         }
         else if (value == PWMSOURCEFENV)
@@ -674,40 +721,26 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
     case CCpwmRateA:
         currentPatch.PWMRateA = value;
         groupvec[activeGroupIndex]->setPwmRateA(PWMRATE[value]);
-        if (!setEncValue(CCpwmRateA, value, String(2 * PWMRATE[value]) + F(" Hz")))
-            showCurrentParameterOverlay(ParameterStrMap[CCpwmRateA] + String(" Osc 1"), String(2 * PWMRATE[value]) + F(" Hz")); // PWM goes through mid to maximum, sounding effectively twice as fast
+        if (!setEncValue(CCpwmRateA, value, pwmRateStr(value)))
+            showCurrentParameterOverlay(ParameterStrMap[CCpwmRateA] + String(" Osc 1"), pwmRateStr(value));
         break;
     case CCpwmRateB:
         currentPatch.PWMRateB = value;
         groupvec[activeGroupIndex]->setPwmRateB(PWMRATE[value]);
-        if (!setEncValue(CCpwmRateB, value, String(2 * PWMRATE[value]) + F(" Hz")))
-            showCurrentParameterOverlay(ParameterStrMap[CCpwmRateB] + String(" Osc 2"), String(2 * PWMRATE[value]) + F(" Hz")); // PWM goes through mid to maximum, sounding effectively twice as fast
+        if (!setEncValue(CCpwmRateB, value, pwmRateStr(value)))
+            showCurrentParameterOverlay(ParameterStrMap[CCpwmRateB] + String(" Osc 2"), pwmRateStr(value));
         break;
 
     case CCpwmAmtA:
         currentPatch.PWMA_Amount = value;
-        if (currentPatch.PWMSourceA == PWMSOURCELFO)
-        {
-            groupvec[activeGroupIndex]->setPwmMixerALFO(LINEAR[value]);
-        }
-        else if (currentPatch.PWMSourceA == PWMSOURCEFENV)
-        {
-            groupvec[activeGroupIndex]->setPwmMixerAFEnv(LINEAR[value]);
-        }
+        groupvec[activeGroupIndex]->setPwmAmtA(LINEAR[value]);
         if (!setEncValue(CCpwmAmtA, value, String(LINEAR[value])))
             showCurrentParameterOverlay(ParameterStrMap[CCpwmAmtA] + String(" Osc 1"), String(LINEAR[value]));
         break;
 
     case CCpwmAmtB:
         currentPatch.PWMB_Amount = value;
-        if (currentPatch.PWMSourceB == PWMSOURCELFO)
-        {
-            groupvec[activeGroupIndex]->setPwmMixerBLFO(LINEAR[value]);
-        }
-        else if (currentPatch.PWMSourceB == PWMSOURCEFENV)
-        {
-            groupvec[activeGroupIndex]->setPwmMixerBFEnv(LINEAR[value]);
-        }
+        groupvec[activeGroupIndex]->setPwmAmtB(LINEAR[value]);
         if (!setEncValue(CCpwmAmtB, value, String(LINEAR[value])))
             showCurrentParameterOverlay(ParameterStrMap[CCpwmAmtB] + String(" Osc 2"), String(LINEAR[value]));
         break;
@@ -893,9 +926,8 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         break;
 
     case CCmodwheel:
-        // Variable LFO and filter cutoff amount from mod wheel
-        groupvec[activeGroupIndex]->setPitchModWheelAmount(POWER[value] * currentPatch.PitchModWheelDepth / 10.0f);
-        groupvec[activeGroupIndex]->setFilterModWheelAmount(LINEAR[value] * currentPatch.FilterModWheelDepth * 120.0f);
+        modWheel = value;
+        applyModWheel();
         break;
 
     case CCosclfoamt:
@@ -909,23 +941,9 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
     case CCoscLfoRate:
     {
         currentPatch.PitchLFORate = value;
-        float rate = 0.0;
-        if (groupvec[activeGroupIndex]->getPitchLfoMidiClockSync())
-        {
-            // TODO: Multitimbral - MIDI Tempo stuff remains global?
-            lfoPitchTempoValue = LFOTEMPO[value];
-            rate = lfoSyncFreq * LFOTEMPO[value];
-            if (!setEncValue(CCoscLfoRate, value, LFOTEMPOSTR[value]))
-                showCurrentParameterOverlay(ParameterStrMap[CCoscLfoRate], LFOTEMPOSTR[value]);
-        }
-        else
-        {
-            rate = LFOMAXRATE * POWER[value];
-            if (!setEncValue(CCoscLfoRate, value, String(rate) + F(" Hz")))
-                showCurrentParameterOverlay(ParameterStrMap[CCoscLfoRate], String(rate) + F(" Hz"));
-        }
-        groupvec[activeGroupIndex]->setPitchLfoRate(rate);
-
+        const String str = updatePitchLfoRate();
+        if (!setEncValue(CCoscLfoRate, value, str))
+            showCurrentParameterOverlay(ParameterStrMap[CCoscLfoRate], str);
         break;
     }
 
@@ -949,33 +967,16 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         if (!setEncValue(CCfilterLFOMidiClkSync, value, value > 0 ? F("On") : F("Off")))
             showCurrentParameterOverlay(ParameterStrMap[CCfilterLFOMidiClkSync], value > 0 ? F("On") : F("Off"));
 
-        if (value > 0)
-            setEncValue(CCfilterlforate, LFOTEMPO[currentPatch.FilterLFORate], LFOTEMPOSTR[currentPatch.FilterLFORate]);
-        else
-            setEncValue(CCfilterlforate, currentPatch.FilterLFORate, String(groupvec[activeGroupIndex]->getFilterLfoRate()) + " Hz");
+        // The rate knob is now a division of the tempo, or Hz
+        setEncValue(CCfilterlforate, currentPatch.FilterLFORate, updateFilterLfoRate());
         break;
 
     case CCfilterlforate:
     {
         currentPatch.FilterLFORate = value;
-        float rate;
-        String timeDivStr = "";
-        if (groupvec[activeGroupIndex]->getFilterLfoMidiClockSync())
-        {
-            lfoFilterTempoValue = LFOTEMPO[value];
-            rate = lfoSyncFreq * LFOTEMPO[value];
-            timeDivStr = LFOTEMPOSTR[value];
-            if (!setEncValue(CCfilterlforate, value, timeDivStr))
-                showCurrentParameterOverlay(F("LFO Time Division"), timeDivStr);
-        }
-        else
-        {
-            rate = LFOMAXRATE * POWER[value];
-            if (!setEncValue(CCfilterlforate, value, String(rate) + F(" Hz")))
-                showCurrentParameterOverlay(ParameterStrMap[CCfilterlforate], String(rate) + F(" Hz"));
-        }
-
-        groupvec[activeGroupIndex]->setFilterLfoRate(rate);
+        const String str = updateFilterLfoRate();
+        if (!setEncValue(CCfilterlforate, value, str))
+            showCurrentParameterOverlay(groupvec[activeGroupIndex]->getFilterLfoMidiClockSync() ? String(F("LFO Time Division")) : ParameterStrMap[CCfilterlforate], str);
         break;
     }
 
@@ -1008,10 +1009,8 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         if (!setEncValue(CCoscLFOMidiClkSync, value, value > 0 ? F("On") : F("Off")))
             showCurrentParameterOverlay(ParameterStrMap[CCoscLFOMidiClkSync], value > 0 ? F("On") : F("Off"));
 
-        if (value > 0)
-            setEncValue(CCoscLfoRate, LFOTEMPO[currentPatch.PitchLFORate], LFOTEMPOSTR[currentPatch.PitchLFORate]);
-        else
-            setEncValue(CCoscLfoRate, currentPatch.PitchLFORate, String(groupvec[activeGroupIndex]->getPitchLfoRate()) + " Hz");
+        // The rate knob is now a division of the tempo, or Hz
+        setEncValue(CCoscLfoRate, currentPatch.PitchLFORate, updatePitchLfoRate());
         break;
 
     case CCfilterattack:
@@ -1281,7 +1280,7 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         currentPatch.GlideShape = value;
         for (uint8_t i = 0; i < global.maxVoices(); i++)
         {
-            global.Oscillators[i].glide_.setMode(glideShape);
+            global.Oscillators[i].glide_.setMode(value);
         }
         if (!setEncValue(glideshape, value, GlideShapeStr[value]))
             showCurrentParameterOverlay(ParameterStrMap[glideshape], GlideShapeStr[value]);
@@ -1294,12 +1293,14 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
     case filtermodwheeldepth:
         currentPatch.FilterModWheelDepth = value;
         groupvec[activeGroupIndex]->setFilterModWheelDepth(currentPatch.FilterModWheelDepth / 10.0f);
+        applyModWheel();
         if (!setEncValue(filtermodwheeldepth, value, String(currentPatch.FilterModWheelDepth / 10.0f)))
             showCurrentParameterOverlay(ParameterStrMap[filtermodwheeldepth], String(currentPatch.FilterModWheelDepth / 10.0f));
         break;
     case pitchmodwheeldepth:
         currentPatch.PitchModWheelDepth = value;
         groupvec[activeGroupIndex]->setPitchModWheelDepth(currentPatch.PitchModWheelDepth / 10.0f);
+        applyModWheel();
         if (!setEncValue(pitchmodwheeldepth, value, String(currentPatch.PitchModWheelDepth / 10.0f)))
             showCurrentParameterOverlay(ParameterStrMap[pitchmodwheeldepth], String(currentPatch.PitchModWheelDepth / 10.0f));
         break;

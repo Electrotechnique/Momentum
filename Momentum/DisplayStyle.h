@@ -1651,7 +1651,7 @@ FLASHMEM void oscFxCompute(OscFxCache &c)
   }
   float v[FX_OUT_N];
   float peak = 1.0f;
-  const bool carrierA = c.levelA > c.levelB; // as VoiceGroup::setOscFX
+  const bool carrierA = c.levelA > c.levelB; // as VoiceGroup::applyOscLevels
   for (uint16_t i = 0; i < FX_OUT_N; i++)
   {
     const float t = (float)i / (FX_OUT_N - 1);

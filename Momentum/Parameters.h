@@ -27,7 +27,6 @@ extern float delayBeatSeconds;
 extern int8_t envTypeAmp;
 extern int8_t envTypeFilt;
 // Glide shape
-extern int8_t glideShape;
 
 extern uint8_t currentVolume;
 
