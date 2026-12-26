@@ -709,6 +709,8 @@ FLASHMEM float oscWaveValue(uint32_t wave, float ph, float pw)
 {
   static const float SH_STEPS[8] = {0.55f, -0.35f, 0.9f, -0.8f, 0.15f, -0.55f, 0.75f, -0.1f};
   const float duty = constrain(0.5f + 0.5f * pw, 0.03f, 0.97f);
+  if (wave >= WAVEFORM_HARMONIC_SHAPE) // VoiceGroup::getWaveShapeA()
+    return harmonicDrawValue(wave - WAVEFORM_HARMONIC_SHAPE, ph);
   switch (wave)
   {
   case WAVEFORM_SILENT:
@@ -730,8 +732,6 @@ FLASHMEM float oscWaveValue(uint32_t wave, float ph, float pw)
     return 1.0f - 2.0f * ph;
   case WAVEFORM_PARABOLIC:
     return PARABOLIC_WAVE[(uint8_t)(ph * 256.0f)] / 28000.0f;
-  case WAVEFORM_HARMONIC:
-    return HARMONIC_WAVE[(uint8_t)(ph * 256.0f)] / 26276.0f;
   case WAVEFORM_SAMPLE_HOLD:
     return SH_STEPS[(uint8_t)(ph * 8.0f) & 7];
   case WAVEFORM_BANDLIMIT_SAWTOOTH:
@@ -768,7 +768,7 @@ FLASHMEM void renderOscWavePage(uint8_t osc)
 {
   VoiceGroup *g = groupvec[activeGroupIndex];
   const bool isA = osc == 1;
-  const uint32_t wave = isA ? g->getWaveformA() : g->getWaveformB();
+  const uint32_t wave = isA ? g->getWaveShapeA() : g->getWaveShapeB();
   const float pw = isA ? g->getPwA() : g->getPwB();
   const float level = constrain(isA ? g->getOscLevelA() : g->getOscLevelB(), 0.0f, 1.0f);
   const int semis = isA ? g->params().oscPitchA : g->params().oscPitchB;
@@ -1682,7 +1682,7 @@ FLASHMEM void renderOscFxPage()
 {
   VoiceGroup *g = groupvec[activeGroupIndex];
   OscFxCache &c = oscFxCache;
-  const uint32_t waveA = g->getWaveformA(), waveB = g->getWaveformB();
+  const uint32_t waveA = g->getWaveShapeA(), waveB = g->getWaveShapeB();
   const float pwA = g->getPwA(), pwB = g->getPwB();
   const float levelA = constrain(g->getOscLevelA(), 0.0f, 1.0f), levelB = constrain(g->getOscLevelB(), 0.0f, 1.0f);
   const uint8_t fx = g->getOscFX();

@@ -6,6 +6,7 @@
 //   'E', encoder, signed byte turn an encoder (0 TR, 1 BR, 2 TL, 3 BL, as ENC_*) that many steps
 //   'U' and a byte           push that encoder
 //   'N', note, velocity      play a note (velocity 0 releases it), as if from MIDI
+//   'C', control, value      send a MIDI CC, as if from MIDI
 //   'K'                      toggle keyboard mode, as holding Vol Up and Vol Down does
 //   'R'                      toggle sequence recording, as holding the Length encoder does
 //   'T'                      print the frame drawing times and audio CPU since the last 'T'
@@ -59,10 +60,10 @@ FLASHMEM void serviceDevSerial()
   if (!Serial.available())
     return;
   int cmd = Serial.read();
-  if (cmd == 'P' || cmd == 'E' || cmd == 'U' || cmd == 'N')
+  if (cmd == 'P' || cmd == 'E' || cmd == 'U' || cmd == 'N' || cmd == 'C')
   {
     uint8_t arg[2] = {0, 0};
-    uint8_t need = (cmd == 'E' || cmd == 'N') ? 2 : 1;
+    uint8_t need = (cmd == 'E' || cmd == 'N' || cmd == 'C') ? 2 : 1;
     elapsedMillis waited;
     for (uint8_t i = 0; i < need && waited < 200;)
       if (Serial.available())
@@ -80,6 +81,8 @@ FLASHMEM void serviceDevSerial()
       else
         myNoteOff(ch, arg[0] & 127, 0);
     }
+    else if (cmd == 'C')
+      myControlChange(midiChannel, arg[0] & 127, arg[1] & 127);
     else if (arg[0] < 4 && cmd == 'E')
       encoderCallback(arg[0] + 4, 0, (int8_t)arg[1]);
     else if (arg[0] < 4)

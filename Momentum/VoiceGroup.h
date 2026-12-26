@@ -34,6 +34,7 @@
 
 const static uint32_t WAVEFORM_PARABOLIC = 103;
 const static uint32_t WAVEFORM_HARMONIC = 104;
+const static uint32_t WAVEFORM_HARMONIC_SHAPE = 1000; // + the harmonic wave: getWaveShapeA(), for the display
 
 class VoiceGroup
 {
@@ -58,6 +59,8 @@ private:
     uint8_t monophonic;
     uint8_t waveformA;
     uint8_t waveformB;
+    uint8_t harmonicWaveA = HARMONIC_WAVE_DEFAULT_A; // The wave used when the waveform is Harmonic
+    uint8_t harmonicWaveB = HARMONIC_WAVE_DEFAULT_B;
     float pitchEnvelope;
     uint8_t pwmSourceA;
     uint8_t pwmSourceB;
@@ -203,6 +206,9 @@ public:
     uint8_t getMonophonicMode() { return this->monophonic; }
     uint32_t getWaveformA() { return waveformA; }
     uint32_t getWaveformB() { return waveformB; }
+    // The waveform, or which wave it is if Harmonic, for getWaveformStr() and oscWaveValue()
+    uint32_t getWaveShapeA() { return waveformA == WAVEFORM_HARMONIC ? WAVEFORM_HARMONIC_SHAPE + harmonicWaveA : waveformA; }
+    uint32_t getWaveShapeB() { return waveformB == WAVEFORM_HARMONIC ? WAVEFORM_HARMONIC_SHAPE + harmonicWaveB : waveformB; }
     float getPitchEnvelope() { return pitchEnvelope; }
     uint8_t getPwmSourceA() { return pwmSourceA; }
     uint8_t getPwmSourceB() { return pwmSourceB; }
@@ -272,12 +278,16 @@ public:
             temp = WAVEFORM_ARBITRARY;
         }
         if (waveform == WAVEFORM_HARMONIC)
-        {
-            VG_FOR_EACH_OSC(waveformMod_a.arbitraryWaveform(HARMONIC_WAVE, AWFREQ));
-            temp = WAVEFORM_ARBITRARY;
-        }
+            temp = WAVEFORM_HARMONIC_TABLE;
 
         VG_FOR_EACH_OSC(waveformMod_a.begin(temp))
+    }
+
+    // Position in HARMONIC_WAVES
+    void setHarmonicWaveA(uint8_t wave)
+    {
+        harmonicWaveA = min(wave, (uint8_t)(HARMONIC_WAVE_COUNT - 1));
+        VG_FOR_EACH_OSC(waveformMod_a.harmonicWave(HARMONIC_WAVES[harmonicWaveA]))
     }
 
     void setWaveformB(uint32_t waveform)
@@ -293,12 +303,16 @@ public:
             temp = WAVEFORM_ARBITRARY;
         }
         if (waveform == WAVEFORM_HARMONIC)
-        {
-            VG_FOR_EACH_OSC(waveformMod_b.arbitraryWaveform(PPG_WAVE, AWFREQ));
-            temp = WAVEFORM_ARBITRARY;
-        }
+            temp = WAVEFORM_HARMONIC_TABLE;
 
         VG_FOR_EACH_OSC(waveformMod_b.begin(temp))
+    }
+
+    // Position in HARMONIC_WAVES
+    void setHarmonicWaveB(uint8_t wave)
+    {
+        harmonicWaveB = min(wave, (uint8_t)(HARMONIC_WAVE_COUNT - 1));
+        VG_FOR_EACH_OSC(waveformMod_b.harmonicWave(HARMONIC_WAVES[harmonicWaveB]))
     }
 
     void setPwmRateA(float value)

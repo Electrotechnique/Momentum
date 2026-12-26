@@ -8,6 +8,7 @@ Commands run in order:
     enc E D       turn encoder E (0 TR, 1 BR, 2 TL, 3 BL) by D steps
     push E        push encoder E
     note N V      play note N at velocity V (V 0 releases it)
+    cc C V        send MIDI CC C with value V (the patch isn't saved)
     kbd           toggle keyboard mode
     rec           toggle sequence recording
     wait S        wait S seconds
@@ -86,6 +87,10 @@ def main(port, *cmds):
             elif c == "note":
                 n, v = int(cmds.pop(0)), int(cmds.pop(0))
                 s.write(b"N" + bytes([n & 127, v & 127]))
+            elif c == "cc":
+                n, v = int(cmds.pop(0)), int(cmds.pop(0))
+                s.write(b"C" + bytes([n & 127, v & 127]))
+                time.sleep(0.03)
             elif c == "wait":
                 time.sleep(float(cmds.pop(0)))
             elif c == "shot":
