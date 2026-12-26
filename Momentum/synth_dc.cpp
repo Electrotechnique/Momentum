@@ -101,6 +101,7 @@ void AudioSynthWaveformDcTS::update(void)
         *p++ = t1;
       }
       magnitude = target;
+      expMagnitude = expTarget; // In case the mode changes: each uses its own position
       state = 0;
       mode=modePending;
       val = pack_16t_16t(magnitude, magnitude);
@@ -133,6 +134,7 @@ void AudioSynthWaveformDcTS::update(void)
       t4=expTarget;
       state=0;
       expMagnitude=expTargetB=expTarget;
+      magnitude=target; // In case the mode changes: each uses its own position
       if((expTarget-t3)*stepDirection<0)
       {
         t3=expTarget;

@@ -24,7 +24,6 @@ float lfoPitchTempoValue = 1.0f;
 int8_t envTypeAmp = -128;  // Linear
 int8_t envTypeFilt = -128; // Linear
 // Glide shape
-int8_t glideShape = 1; // Exp
 
 uint8_t currentVolume = 63;
 

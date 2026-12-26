@@ -366,6 +366,12 @@ FLASHMEM void configureCCunison(EncoderMappingStruct *enc, State st = State::MAI
     enc->PushAction = st;
 }
 
+// PWM goes through mid to maximum, sounding effectively twice as fast
+FLASHMEM String pwmRateStr(uint8_t value)
+{
+    return String(2 * PWMRATE[value]) + F(" Hz");
+}
+
 FLASHMEM void configureCCpwmSourceA(EncoderMappingStruct *enc, State st = State::MAIN)
 {
     enc->active = true;
@@ -413,7 +419,7 @@ FLASHMEM void configureCCpwmRateA(EncoderMappingStruct *enc, State st = State::M
     enc->ShowValue = true;
     enc->Value = currentPatch.PWMRateA;
     enc->DefaultValue = 11;
-    enc->ValueStr = String(groupvec[activeGroupIndex]->getPwmRateA()) + "Hz";
+    enc->ValueStr = pwmRateStr(currentPatch.PWMRateA);
     enc->Range = 127;
     enc->ParameterStr = ParameterStrMap[CCpwmRateA];
     enc->Push = true;
@@ -447,6 +453,7 @@ FLASHMEM void configureCCpwmSourceB(EncoderMappingStruct *enc, State st = State:
     enc->Parameter = CCpwmSourceB;
     enc->ShowValue = true;
     enc->Value = currentPatch.PWMSourceB;
+    enc->DefaultValue = PWMSOURCELFO;
     switch (currentPatch.PWMSourceB)
     {
     case PWMSOURCEMANUAL:
@@ -473,6 +480,7 @@ FLASHMEM void configureCCpwmAmtB(EncoderMappingStruct *enc, State st = State::MA
     enc->Parameter = CCpwmAmtB;
     enc->ShowValue = true;
     enc->Value = currentPatch.PWMB_Amount;
+    enc->DefaultValue = 63;
     enc->ValueStr = String(LINEAR[currentPatch.PWMB_Amount]);
     enc->Range = 127;
     enc->ParameterStr = ParameterStrMap[CCpwmAmtB];
@@ -488,7 +496,8 @@ FLASHMEM void configureCCpwmRateB(EncoderMappingStruct *enc, State st = State::M
     enc->Parameter = CCpwmRateB;
     enc->ShowValue = true;
     enc->Value = currentPatch.PWMRateB;
-    enc->ValueStr = String(groupvec[activeGroupIndex]->getPwmRateB()) + "Hz";
+    enc->DefaultValue = 11;
+    enc->ValueStr = pwmRateStr(currentPatch.PWMRateB);
     enc->Range = 127;
     enc->ParameterStr = ParameterStrMap[CCpwmRateB];
     enc->Push = true;
@@ -504,6 +513,7 @@ FLASHMEM void configureCCpwB(EncoderMappingStruct *enc, State st = State::MAIN)
     enc->ParameterStr = ParameterStrMap[CCpwB];
     enc->ShowValue = true;
     enc->Value = currentPatch.PWB_Amount;
+    enc->DefaultValue = 63;
     if (groupvec[activeGroupIndex]->getWaveformB() == WAVEFORM_TRIANGLE_VARIABLE)
     {
         enc->ValueStr = "Tri " + String(groupvec[activeGroupIndex]->getPwB());

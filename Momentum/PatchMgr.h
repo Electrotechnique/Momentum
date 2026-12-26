@@ -38,6 +38,11 @@ FLASHMEM void concatBankAndFilename(uint8_t bankIndex, const char *filename, cha
   strcat(result, filename);                           // append string two to the result
 }
 
+// JSON memory for a patch index file. A full bank (PATCHES_LIMIT, 128) takes about 2450 bytes: 16 a
+// patch, plus its number as text. Patches that don't fit are lost from the bank's list
+#define PATCH_INDEX_JSON_SIZE 3072
+static_assert(JSON_OBJECT_SIZE(PATCHES_LIMIT) + PATCHES_LIMIT * sizeof("128") <= PATCH_INDEX_JSON_SIZE, "Patch index too small for a full bank");
+
 FLASHMEM void insertIntoPatchIndexFile(uint8_t bankIndex, uint8_t index, uint32_t UID)
 {
   if (DEBUG)
@@ -46,7 +51,7 @@ FLASHMEM void insertIntoPatchIndexFile(uint8_t bankIndex, uint8_t index, uint32_
     return;
   char result[30];
   concatBankAndFilename(bankIndex, PATCH_INDEX_FILE_NAME, result);
-  DynamicJsonDocument doc(1024);
+  DynamicJsonDocument doc(PATCH_INDEX_JSON_SIZE);
 
   File file = SD.open(result);
   if (!file)
@@ -86,7 +91,7 @@ FLASHMEM void recreatePatchIndexFile(uint8_t bankIndex)
   concatBankAndFilename(bankIndex, PATCH_INDEX_FILE_NAME, result);
   SD.remove(result); // Delete PatchIndex file
   File file = SD.open(result, FILE_WRITE);
-  StaticJsonDocument<1024> doc;
+  StaticJsonDocument<PATCH_INDEX_JSON_SIZE> doc;
   for (uint8_t i = 0; i < patches.size(); i++)
   {
     doc[String(i + 1)] = patches[i].patchUID;
@@ -192,7 +197,7 @@ FLASHMEM void loadPatchNamesFromBank(uint8_t bankIndex)
     File file = SD.open(result);
     if (file)
     {
-      StaticJsonDocument<2048> doc;
+      StaticJsonDocument<PATCH_INDEX_JSON_SIZE> doc;
       DeserializationError error = deserializeJson(doc, file);
       // file.close();
       if (error)
