@@ -70,6 +70,8 @@ public:
         // Arbitary waveform needs initializing to something
         p.waveformMod_a.arbitraryWaveform(PARABOLIC_WAVE, AWFREQ);
         p.waveformMod_b.arbitraryWaveform(PARABOLIC_WAVE, AWFREQ);
+        p.waveformMod_a.harmonicWave(HARMONIC_WAVES[HARMONIC_WAVE_DEFAULT_A]);
+        p.waveformMod_b.harmonicWave(HARMONIC_WAVES[HARMONIC_WAVE_DEFAULT_B]);
 
         // Gain controls to signal input of the filter from a AudioMixer4 object are limited to +/-1
         //Key tracking needs +/-5, so divide it by 5 and multiply using the octavecontrol

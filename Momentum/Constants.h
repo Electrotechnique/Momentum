@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include "Arduino.h"
+#include "HarmonicWaves.h"
 
 #define PWMWAVEFORM WAVEFORM_TRIANGLE
 #define BANKS_LIMIT 8          // 8 banks
@@ -139,8 +140,6 @@ extern const float LOWPASS;
 extern const float HIGHPASS;
 extern const float LINEAR_FILTERMIXER[128];
 extern const int16_t PROGMEM PARABOLIC_WAVE[256];
-extern const int16_t PROGMEM HARMONIC_WAVE[256];
-extern const int16_t PROGMEM PPG_WAVE[256];
 extern const float AWFREQ;
 extern const float PWMRATE[128];
 extern const float PITCHLFOOCTAVERANGE;

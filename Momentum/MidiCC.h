@@ -69,6 +69,8 @@
 #define CCreverbfxtone 56        // Reverb Tone
 #define CCreverbfxmod 57         // Reverb Mod
 #define CCreverbfxdiffusion 58   // Diffusion
+#define CCharmonicwaveA 59       // Osc 1 wave when its waveform is Harmonic (position in HARMONIC_WAVES)
+#define CCharmonicwaveB 60       // Osc 2
 #define CCallnotesoff 123        // Panic button includes sound off
 #define CCmonomode 126
 

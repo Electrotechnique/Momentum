@@ -355,6 +355,7 @@ FLASHMEM boolean loadPatch(uint8_t bank, uint32_t filename)
   JsonObject OSC1 = doc["OSC1"];
   currentPatch.PitchA = OSC1["Pitch"];
   currentPatch.WaveformA = OSC1["Waveform"];
+  currentPatch.HarmonicWaveA = OSC1["HarmonicWave"] | HARMONIC_WAVE_DEFAULT_A; // Missing in older patches
   currentPatch.OscLevelA = OSC1["Level"];
   currentPatch.PWA_Amount = OSC1["PWAmount"];
   currentPatch.PWMA_Amount = OSC1["PWMAmount"];
@@ -364,6 +365,7 @@ FLASHMEM boolean loadPatch(uint8_t bank, uint32_t filename)
   JsonObject OSC2 = doc["OSC2"];
   currentPatch.PitchB = OSC2["Pitch"];
   currentPatch.WaveformB = OSC2["Waveform"];
+  currentPatch.HarmonicWaveB = OSC2["HarmonicWave"] | HARMONIC_WAVE_DEFAULT_B;
   currentPatch.OscLevelB = OSC2["Level"];
   currentPatch.PWB_Amount = OSC2["PWAmount"];
   currentPatch.PWMB_Amount = OSC2["PWMAmount"];
@@ -485,6 +487,7 @@ FLASHMEM boolean savePatch(uint8_t bankIndex, uint8_t index)
   JsonObject OSC1 = doc.createNestedObject("OSC1");
   OSC1["Pitch"] = currentPatch.PitchA;
   OSC1["Waveform"] = currentPatch.WaveformA;
+  OSC1["HarmonicWave"] = currentPatch.HarmonicWaveA;
   OSC1["Level"] = currentPatch.OscLevelA;
   OSC1["PWAmount"] = currentPatch.PWA_Amount;
   OSC1["PWMAmount"] = currentPatch.PWMA_Amount;
@@ -494,6 +497,7 @@ FLASHMEM boolean savePatch(uint8_t bankIndex, uint8_t index)
   JsonObject OSC2 = doc.createNestedObject("OSC2");
   OSC2["Pitch"] = currentPatch.PitchB;
   OSC2["Waveform"] = currentPatch.WaveformB;
+  OSC2["HarmonicWave"] = currentPatch.HarmonicWaveB;
   OSC2["Level"] = currentPatch.OscLevelB;
   OSC2["PWAmount"] = currentPatch.PWB_Amount;
   OSC2["PWMAmount"] = currentPatch.PWMB_Amount;

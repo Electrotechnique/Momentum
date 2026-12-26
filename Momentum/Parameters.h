@@ -55,6 +55,8 @@ typedef struct PatchStruct
     uint8_t PitchB = 8;     //-12
     uint8_t WaveformA = 75; // Pulse
     uint8_t WaveformB = 75; // Pulse
+    uint8_t HarmonicWaveA = HARMONIC_WAVE_DEFAULT_A; // Used when the waveform is Harmonic
+    uint8_t HarmonicWaveB = HARMONIC_WAVE_DEFAULT_B;
     uint8_t PWMSourceA = 0;
     uint8_t PWMSourceB = 0;
     uint8_t PWMA_Amount = 63; // 0.50

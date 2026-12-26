@@ -53,6 +53,7 @@ extern const int16_t AudioWaveformSine[257];
 #define WAVEFORM_BANDLIMIT_SAWTOOTH_REVERSE 10
 #define WAVEFORM_BANDLIMIT_SQUARE 11
 #define WAVEFORM_BANDLIMIT_PULSE  12
+#define WAVEFORM_HARMONIC_TABLE   13 // Momentum: band-limited tables, see HarmonicWaves.h
 #define WAVEFORM_SILENT       19
 
 typedef struct step_state
@@ -312,6 +313,10 @@ public:
   void arbitraryWaveform(const int16_t *data, float maxFreq) {
     arbdata = data;
   }
+  // All the tables of one of the HARMONIC_WAVES, for WAVEFORM_HARMONIC_TABLE
+  void harmonicWave(const int16_t *tables) {
+    harmonicdata = tables;
+  }
   void frequencyModulation(float octaves) {
     if (octaves > 12.0) {
       octaves = 12.0;
@@ -339,6 +344,7 @@ private:
   uint32_t modulation_factor;
   int32_t  magnitude;
   const int16_t *arbdata;
+  const int16_t *volatile harmonicdata = nullptr;
   uint32_t phasedata[AUDIO_BLOCK_SAMPLES];
   int16_t  sample; // for WAVEFORM_SAMPLE_HOLD
   int16_t  tone_offset;

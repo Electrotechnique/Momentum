@@ -2,7 +2,7 @@
 #include "Constants.h"
 #include "MidiCC.h"
 
-const uint8_t PARAMETERSFORENCS = 72;
+const uint8_t PARAMETERSFORENCS = 74;
 const char *ParameterStrMap[256] = {};
 uint8_t ParametersForPerformanceEncoders[PARAMETERSFORENCS] = {};
 
@@ -13,6 +13,8 @@ FLASHMEM void assignStrings()
     ParameterStrMap[CCvolume] = "Volume";
     ParameterStrMap[CCoscwaveformA] = "Waveform 1";
     ParameterStrMap[CCoscwaveformB] = "Waveform 2";
+    ParameterStrMap[CCharmonicwaveA] = "Harm. Wave 1";
+    ParameterStrMap[CCharmonicwaveB] = "Harm. Wave 2";
     ParameterStrMap[CCfilterenv] = "Filter Envelope";
     ParameterStrMap[CCfiltermixer] = "Filter Type";
     ParameterStrMap[CCoscLevelA] = "Level 1";
@@ -142,7 +144,9 @@ FLASHMEM void assignParametersForPerformanceEncoders()
     ParametersForPerformanceEncoders[i] = noencoder;
     ParametersForPerformanceEncoders[++i] = CCglide;
     ParametersForPerformanceEncoders[++i] = CCoscwaveformA;
+    ParametersForPerformanceEncoders[++i] = CCharmonicwaveA;
     ParametersForPerformanceEncoders[++i] = CCoscwaveformB;
+    ParametersForPerformanceEncoders[++i] = CCharmonicwaveB;
     ParametersForPerformanceEncoders[++i] = CCoscLevelA;
     ParametersForPerformanceEncoders[++i] = CCoscLevelB;
     ParametersForPerformanceEncoders[++i] = CCnoiseLevel;
@@ -195,7 +199,6 @@ FLASHMEM void assignParametersForPerformanceEncoders()
     ParametersForPerformanceEncoders[++i] = glideshape;
     ParametersForPerformanceEncoders[++i] = pitchbendrange;
     ParametersForPerformanceEncoders[++i] = pitchmodwheeldepth;
-    // Added at the end so the existing entries keep their positions
     ParametersForPerformanceEncoders[++i] = CCensemblefxdepth;
     ParametersForPerformanceEncoders[++i] = CCensemblefxdelay;
     ParametersForPerformanceEncoders[++i] = CCreverbfxdamping;
@@ -229,6 +232,8 @@ FLASHMEM uint8_t getIndexForParametersForPerformanceEncoders(uint8_t cc)
 FLASHMEM String
 getWaveformStr(int value)
 {
+    if (value >= (int)WAVEFORM_HARMONIC_SHAPE) // VoiceGroup::getWaveShapeA()
+        return HARMONIC_WAVE_NAMES[value - WAVEFORM_HARMONIC_SHAPE];
     switch (value)
     {
     case WAVEFORM_SILENT:

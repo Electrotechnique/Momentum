@@ -28,6 +28,7 @@
 
 #include <Arduino.h>
 #include "synth_waveform.h"
+#include "HarmonicWaves.h"
 #include "arm_math.h"
 #include "utility/dspinst.h"
 
@@ -387,6 +388,26 @@ void AudioSynthWaveformModulatedTS::update(void)
       val2 *= scale;
       val1 *= 0x10000 - scale;
       *bp++ = multiply_32x32_rshift32(val1 + val2, magnitude);
+    }
+    break;
+
+  case WAVEFORM_HARMONIC_TABLE:
+    {
+      const int16_t *tables = harmonicdata;
+      if (!tables) {
+        release(block);
+        if (shapedata) release(shapedata);
+        return;
+      }
+      // The table for the highest pitch in this block, as modulation can move it
+      const uint32_t first = phasedata[1] - phasedata[0];
+      const uint32_t last = phasedata[AUDIO_BLOCK_SAMPLES-1] - phasedata[AUDIO_BLOCK_SAMPLES-2];
+      const uint8_t level = harmonicLevel(first > last ? first : last);
+      const uint8_t bits = HARMONIC_LEVEL_BITS[level];
+      tables += HARMONIC_LEVEL_START[level];
+      for (i=0; i < AUDIO_BLOCK_SAMPLES; i++) {
+        *bp++ = harmonicSample(tables, bits, phasedata[i]);
+      }
     }
     break;
 

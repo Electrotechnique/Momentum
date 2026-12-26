@@ -196,6 +196,67 @@ FLASHMEM void configureCCdetune(EncoderMappingStruct *enc, State st = State::MAI
     enc->PushAction = st;
 }
 
+FLASHMEM void configureCCharmonicwaveA(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = groupvec[activeGroupIndex]->getWaveformA() == WAVEFORM_HARMONIC; // No effect otherwise
+    enc->Parameter = CCharmonicwaveA;
+    enc->ShowValue = true;
+    enc->Value = min(currentPatch.HarmonicWaveA, (uint8_t)(HARMONIC_WAVE_COUNT - 1));
+    enc->DefaultValue = HARMONIC_WAVE_DEFAULT_A;
+    enc->ValueStr = HARMONIC_WAVE_NAMES[enc->Value];
+    enc->Range = HARMONIC_WAVE_COUNT - 1;
+    enc->ParameterStr = ParameterStrMap[CCharmonicwaveA];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+FLASHMEM void configureCCharmonicwaveB(EncoderMappingStruct *enc, State st = State::MAIN)
+{
+    enc->active = groupvec[activeGroupIndex]->getWaveformB() == WAVEFORM_HARMONIC; // No effect otherwise
+    enc->Parameter = CCharmonicwaveB;
+    enc->ShowValue = true;
+    enc->Value = min(currentPatch.HarmonicWaveB, (uint8_t)(HARMONIC_WAVE_COUNT - 1));
+    enc->DefaultValue = HARMONIC_WAVE_DEFAULT_B;
+    enc->ValueStr = HARMONIC_WAVE_NAMES[enc->Value];
+    enc->Range = HARMONIC_WAVE_COUNT - 1;
+    enc->ParameterStr = ParameterStrMap[CCharmonicwaveB];
+    enc->Push = true;
+    enc->PushAction = st;
+}
+
+// Top left of the Osc 1 and Osc 2 pages: the wave when the waveform is Harmonic, otherwise
+// detune (always on the Osc 3 page)
+FLASHMEM void configureOscPageTopLeft(EncoderMappingStruct *enc, State st)
+{
+    VoiceGroup *g = groupvec[activeGroupIndex];
+    const uint8_t before = enc->Parameter;
+    if (st == State::OSCPAGE1 && g->getWaveformA() == WAVEFORM_HARMONIC)
+        configureCCharmonicwaveA(enc, st);
+    else if (st == State::OSCPAGE2 && g->getWaveformB() == WAVEFORM_HARMONIC)
+        configureCCharmonicwaveB(enc, st);
+    else
+        configureCCdetune(enc, st);
+    if (enc->Parameter != before)
+        enc->Counter = 0;
+}
+
+// After a waveform or harmonic wave change, from an encoder or MIDI: the wave can only be
+// altered while the waveform is Harmonic
+FLASHMEM void updateHarmonicWaveEncoders()
+{
+    LockGuard lock(displayLock); // The display renders from encMap
+    if (state == State::OSCPAGE1 || state == State::OSCPAGE2)
+        configureOscPageTopLeft(&encMap[ENC_TL], state);
+    VoiceGroup *g = groupvec[activeGroupIndex];
+    for (uint8_t i = 0; i < 4; i++) // Performance page
+    {
+        if (encMap[i].Parameter == CCharmonicwaveA)
+            encMap[i].active = g->getWaveformA() == WAVEFORM_HARMONIC;
+        else if (encMap[i].Parameter == CCharmonicwaveB)
+            encMap[i].active = g->getWaveformB() == WAVEFORM_HARMONIC;
+    }
+}
+
 FLASHMEM void configureCCpitchA(EncoderMappingStruct *enc, State st = State::MAIN)
 {
     enc->active = true;
@@ -1436,13 +1497,13 @@ FLASHMEM void setEncodersState(State s)
     case State::OSCPAGE1:
         configureCCoscwaveformA(&encMap[ENC_BL], State::OSCPAGE1);
         configureCCoscLevelA(&encMap[ENC_BR], State::OSCPAGE1);
-        configureCCdetune(&encMap[ENC_TL], State::OSCPAGE1);
+        configureOscPageTopLeft(&encMap[ENC_TL], State::OSCPAGE1);
         configureCCpitchA(&encMap[ENC_TR], State::OSCPAGE1);
         break;
     case State::OSCPAGE2:
         configureCCoscwaveformB(&encMap[ENC_BL], State::OSCPAGE2);
         configureCCoscLevelB(&encMap[ENC_BR], State::OSCPAGE2);
-        configureCCdetune(&encMap[ENC_TL], State::OSCPAGE2);
+        configureOscPageTopLeft(&encMap[ENC_TL], State::OSCPAGE2);
         configureCCpitchB(&encMap[ENC_TR], State::OSCPAGE2);
         break;
     case State::OSCPAGE3:
@@ -2326,6 +2387,12 @@ FLASHMEM void setConfigurationForCC(uint8_t enc, uint8_t cc)
         break;
     case CCoscwaveformB:
         configureCCoscwaveformB(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCharmonicwaveA:
+        configureCCharmonicwaveA(&encMap[enc], State::PERFORMANCEPAGE);
+        break;
+    case CCharmonicwaveB:
+        configureCCharmonicwaveB(&encMap[enc], State::PERFORMANCEPAGE);
         break;
     case CCpitchA:
         configureCCpitchA(&encMap[enc], State::PERFORMANCEPAGE);

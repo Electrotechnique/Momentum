@@ -24,7 +24,7 @@
 ------------------------------------------------
             ELECTROTECHNIQUE MOMENTUM
   Teensy MicroMod based Synthesizer - 12 voices
-  Firmware Rev 2.20
+  Firmware Rev 2.30
 ------------------------------------------------
 
   Arduino IDE Tools Settings:
@@ -42,6 +42,7 @@
     Github members fab672000 & CDW2000 - General improvements to code
     Github/PJRC forum member luni64 - EncoderTool library modified https://github.com/luni64/EncoderTool
     PJRC forum member Mark Tillotson - Special thanks for band-limiting the waveforms in the Audio Library
+    Kristoffer Ekstrand - Adventure Kid Waveforms (AKWF), used by the Harmonic waveform https://github.com/KristofferKarlAxelEkstrand/AKWF-FREE
 
     Any problems with code design and functionality are my own.
 
@@ -530,12 +531,30 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         groupvec[activeGroupIndex]->setWaveformA(getWaveformA(value));
         if (!setEncValue(CCoscwaveformA, value, getWaveformStr(getWaveformA(value))))
             showCurrentParameterOverlay(ParameterStrMap[CCoscwaveformA] + String(" Osc 1"), getWaveformStr(getWaveformA(value)));
+        updateHarmonicWaveEncoders();
         break;
     case CCoscwaveformB:
         currentPatch.WaveformB = value;
         groupvec[activeGroupIndex]->setWaveformB(getWaveformB(value));
         if (!setEncValue(CCoscwaveformB, value, getWaveformStr(getWaveformB(value))))
             showCurrentParameterOverlay(ParameterStrMap[CCoscwaveformB] + String(" Osc 2"), getWaveformStr(getWaveformB(value)));
+        updateHarmonicWaveEncoders();
+        break;
+    case CCharmonicwaveA:
+        value = min(value, (byte)(HARMONIC_WAVE_COUNT - 1));
+        currentPatch.HarmonicWaveA = value;
+        groupvec[activeGroupIndex]->setHarmonicWaveA(value);
+        if (!setEncValue(CCharmonicwaveA, value, HARMONIC_WAVE_NAMES[value]))
+            showCurrentParameterOverlay(ParameterStrMap[CCharmonicwaveA], HARMONIC_WAVE_NAMES[value]);
+        updateHarmonicWaveEncoders();
+        break;
+    case CCharmonicwaveB:
+        value = min(value, (byte)(HARMONIC_WAVE_COUNT - 1));
+        currentPatch.HarmonicWaveB = value;
+        groupvec[activeGroupIndex]->setHarmonicWaveB(value);
+        if (!setEncValue(CCharmonicwaveB, value, HARMONIC_WAVE_NAMES[value]))
+            showCurrentParameterOverlay(ParameterStrMap[CCharmonicwaveB], HARMONIC_WAVE_NAMES[value]);
+        updateHarmonicWaveEncoders();
         break;
 
     case CCpitchA:
@@ -1717,6 +1736,8 @@ FLASHMEM void setCurrentPatchData()
     myControlChange(midiChannel, CCglide, currentPatch.Glide);
     myControlChange(midiChannel, CCpitchA, currentPatch.PitchA);
     myControlChange(midiChannel, CCpitchB, currentPatch.PitchB);
+    myControlChange(midiChannel, CCharmonicwaveA, currentPatch.HarmonicWaveA);
+    myControlChange(midiChannel, CCharmonicwaveB, currentPatch.HarmonicWaveB);
     myControlChange(midiChannel, CCoscwaveformA, currentPatch.WaveformA);
     myControlChange(midiChannel, CCoscwaveformB, currentPatch.WaveformB);
     myControlChange(midiChannel, CCpwmSourceA, currentPatch.PWMSourceA);
