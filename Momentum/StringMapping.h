@@ -144,7 +144,9 @@ FLASHMEM void assignParametersForPerformanceEncoders()
     ParametersForPerformanceEncoders[i] = noencoder;
     ParametersForPerformanceEncoders[++i] = CCglide;
     ParametersForPerformanceEncoders[++i] = CCoscwaveformA;
+    ParametersForPerformanceEncoders[++i] = CCharmonicwaveA;
     ParametersForPerformanceEncoders[++i] = CCoscwaveformB;
+    ParametersForPerformanceEncoders[++i] = CCharmonicwaveB;
     ParametersForPerformanceEncoders[++i] = CCoscLevelA;
     ParametersForPerformanceEncoders[++i] = CCoscLevelB;
     ParametersForPerformanceEncoders[++i] = CCnoiseLevel;
@@ -197,7 +199,6 @@ FLASHMEM void assignParametersForPerformanceEncoders()
     ParametersForPerformanceEncoders[++i] = glideshape;
     ParametersForPerformanceEncoders[++i] = pitchbendrange;
     ParametersForPerformanceEncoders[++i] = pitchmodwheeldepth;
-    // Added at the end so the existing entries keep their positions
     ParametersForPerformanceEncoders[++i] = CCensemblefxdepth;
     ParametersForPerformanceEncoders[++i] = CCensemblefxdelay;
     ParametersForPerformanceEncoders[++i] = CCreverbfxdamping;
@@ -214,8 +215,6 @@ FLASHMEM void assignParametersForPerformanceEncoders()
     ParametersForPerformanceEncoders[++i] = CCreverbfxtone;
     ParametersForPerformanceEncoders[++i] = CCreverbfxmod;
     ParametersForPerformanceEncoders[++i] = CCreverbfxdiffusion;
-    ParametersForPerformanceEncoders[++i] = CCharmonicwaveA;
-    ParametersForPerformanceEncoders[++i] = CCharmonicwaveB;
 }
 
 FLASHMEM uint8_t getIndexForParametersForPerformanceEncoders(uint8_t cc)

@@ -198,7 +198,7 @@ FLASHMEM void configureCCdetune(EncoderMappingStruct *enc, State st = State::MAI
 
 FLASHMEM void configureCCharmonicwaveA(EncoderMappingStruct *enc, State st = State::MAIN)
 {
-    enc->active = true;
+    enc->active = groupvec[activeGroupIndex]->getWaveformA() == WAVEFORM_HARMONIC; // No effect otherwise
     enc->Parameter = CCharmonicwaveA;
     enc->ShowValue = true;
     enc->Value = min(currentPatch.HarmonicWaveA, (uint8_t)(HARMONIC_WAVE_COUNT - 1));
@@ -212,7 +212,7 @@ FLASHMEM void configureCCharmonicwaveA(EncoderMappingStruct *enc, State st = Sta
 
 FLASHMEM void configureCCharmonicwaveB(EncoderMappingStruct *enc, State st = State::MAIN)
 {
-    enc->active = true;
+    enc->active = groupvec[activeGroupIndex]->getWaveformB() == WAVEFORM_HARMONIC; // No effect otherwise
     enc->Parameter = CCharmonicwaveB;
     enc->ShowValue = true;
     enc->Value = min(currentPatch.HarmonicWaveB, (uint8_t)(HARMONIC_WAVE_COUNT - 1));
@@ -240,12 +240,21 @@ FLASHMEM void configureOscPageTopLeft(EncoderMappingStruct *enc, State st)
         enc->Counter = 0;
 }
 
-// After a waveform change, from an encoder or MIDI
-FLASHMEM void updateOscPageWaveEncoder()
+// After a waveform or harmonic wave change, from an encoder or MIDI: the wave can only be
+// altered while the waveform is Harmonic
+FLASHMEM void updateHarmonicWaveEncoders()
 {
     LockGuard lock(displayLock); // The display renders from encMap
     if (state == State::OSCPAGE1 || state == State::OSCPAGE2)
         configureOscPageTopLeft(&encMap[ENC_TL], state);
+    VoiceGroup *g = groupvec[activeGroupIndex];
+    for (uint8_t i = 0; i < 4; i++) // Performance page
+    {
+        if (encMap[i].Parameter == CCharmonicwaveA)
+            encMap[i].active = g->getWaveformA() == WAVEFORM_HARMONIC;
+        else if (encMap[i].Parameter == CCharmonicwaveB)
+            encMap[i].active = g->getWaveformB() == WAVEFORM_HARMONIC;
+    }
 }
 
 FLASHMEM void configureCCpitchA(EncoderMappingStruct *enc, State st = State::MAIN)

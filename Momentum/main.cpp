@@ -531,14 +531,14 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         groupvec[activeGroupIndex]->setWaveformA(getWaveformA(value));
         if (!setEncValue(CCoscwaveformA, value, getWaveformStr(getWaveformA(value))))
             showCurrentParameterOverlay(ParameterStrMap[CCoscwaveformA] + String(" Osc 1"), getWaveformStr(getWaveformA(value)));
-        updateOscPageWaveEncoder();
+        updateHarmonicWaveEncoders();
         break;
     case CCoscwaveformB:
         currentPatch.WaveformB = value;
         groupvec[activeGroupIndex]->setWaveformB(getWaveformB(value));
         if (!setEncValue(CCoscwaveformB, value, getWaveformStr(getWaveformB(value))))
             showCurrentParameterOverlay(ParameterStrMap[CCoscwaveformB] + String(" Osc 2"), getWaveformStr(getWaveformB(value)));
-        updateOscPageWaveEncoder();
+        updateHarmonicWaveEncoders();
         break;
     case CCharmonicwaveA:
         value = min(value, (byte)(HARMONIC_WAVE_COUNT - 1));
@@ -546,6 +546,7 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         groupvec[activeGroupIndex]->setHarmonicWaveA(value);
         if (!setEncValue(CCharmonicwaveA, value, HARMONIC_WAVE_NAMES[value]))
             showCurrentParameterOverlay(ParameterStrMap[CCharmonicwaveA], HARMONIC_WAVE_NAMES[value]);
+        updateHarmonicWaveEncoders();
         break;
     case CCharmonicwaveB:
         value = min(value, (byte)(HARMONIC_WAVE_COUNT - 1));
@@ -553,6 +554,7 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         groupvec[activeGroupIndex]->setHarmonicWaveB(value);
         if (!setEncValue(CCharmonicwaveB, value, HARMONIC_WAVE_NAMES[value]))
             showCurrentParameterOverlay(ParameterStrMap[CCharmonicwaveB], HARMONIC_WAVE_NAMES[value]);
+        updateHarmonicWaveEncoders();
         break;
 
     case CCpitchA:
