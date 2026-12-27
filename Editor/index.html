@@ -608,6 +608,11 @@ const Editor = (() => {
       const h = {protocol: d[0], count: d[1], card: !!d[4], version: text(5)};
       if (midi.sx) midi.sx = h;
       replies[SX.isHello]?.(h);
+      if (!h.card && st.load?.recall) { // It can't recall anything
+        clearTimeout(st.load.timer); st.load = null;
+        say('Nothing was recalled. ' + STATUS[3], 1);
+        nextFrame();
+      }
     } else if (cmd === SX.result) {
       if (d[0] === SX.names) gather?.end(d[1] === 0 ? gather.list : null, d[1]);
       else if (replies[SX.result + d[0]]) replies[SX.result + d[0]](d[1]);
@@ -665,6 +670,7 @@ const Editor = (() => {
     g.wait();
     sendSx(SX.names, [bank]);
     const list = await g.finished;
+    if (midi.sx && (list || g.status === 3)) midi.sx.card = !!list;
     if (list) st.names[bank] = list; else if (g.status) say(failure(g.status), 1);
     nextFrame();
     return list;
@@ -938,7 +944,7 @@ const Editor = (() => {
       slot.replaceChildren(new Option('Reading…', ''));
       const got = await readNames(b);
       if (b !== +bank.value || !d.open) return;
-      if (!got) { slot.replaceChildren(new Option('Couldn’t be read', '')); return; }
+      if (!got) { slot.replaceChildren(new Option(midi.sx && !midi.sx.card ? 'No SD card in the synth' : 'Couldn’t be read', '')); return; }
       names = got;
       slot.replaceChildren(...got.map((n, i) => new Option(`${i + 1}  ${n}`, i)), ...(got.length < SYNTH.patches ? [new Option(`${got.length + 1}  (new patch)`, got.length)] : []));
       slot.value = b === st.bank && st.patch < got.length ? st.patch : Math.min(got.length, SYNTH.patches - 1);
