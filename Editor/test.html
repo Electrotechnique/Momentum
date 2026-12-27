@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Momentum Editor tests</title>
+<!-- Tests of index.html against a mock of the synth. No hardware needed.
+     From the root of the repository: python -m http.server
+     then open http://localhost:8000/Editor/test.html -->
+<style>
+body{font:14px/1.5 system-ui,sans-serif;margin:16px;background:#000;color:#ddd}
+#out div::before{content:"PASS  ";color:#4fd1a5}#out div.bad::before{content:"FAIL  ";color:#ff6b5e}
+iframe{width:1280px;height:720px;border:1px solid #333;margin-top:12px}
+</style>
+</head>
+<body>
+<h1 id="sum">Running…</h1>
+<div id="out"></div>
+<script>
+'use strict';
+// A mock Momentum: the parts of myControlChange(), setCurrentPatchData() and midiCCOut() that matter
+function mock(win) {
+  const m = {sent: [], sendCC: true, chOut: 1, state: {}, detune: 20, chord: 0, unison: 0, bank: 0, performance: false, extra: false,
+    banks: Array.from({length: 8}, () => []), inp: null, out: null, refuse: false};
+  const order = [20, 21, 23, 107, 24, 102, 89, 5, 26, 27, 59, 60, 14, 15, 106, 108, 85, 88, 86, 95, 87, 96, 71, 74, 19, 16, 3, 105, 102, 103, 30,
+    104, 76, 31, 77, 90, 80, 81, 82, 83, 73, 75, 79, 72, 91, 93, 97, 98, 111, 112, 113, 114, 119, 115, 116, 118, 117, 52, 53, 54, 55, 56, 57, 58, 28, 109];
+  m.emit = (...b) => setTimeout(() => m.inp.onmidimessage?.({data: new Uint8Array(b)}), 1);
+  m.cc = (cc, v) => { if (m.sendCC && m.chOut) m.emit(0xB0 | m.chOut - 1, cc, v); };
+  m.recall = patch => {
+    if (!patch) return;
+    m.detune = patch[94] ?? 20; m.chord = patch.chord ?? 0; m.state = {...patch}; m.unison = patch[107] ?? 0;
+    for (const cc of order) m.cc(cc, patch[cc] ?? 0);
+    if (m.extra) { m.cc(94, m.unison === 2 ? m.chord : m.detune); m.cc(110, patch[110] ?? 0); }
+  };
+  // With m.sysex: the replies of sysexReceived() in SysEx.h. m.patches has {name, v} for each bank, and m.v is the edit buffer
+  const X = m.x = {hello: false, card: true, busy: false, fail: false, slow: 0, got: [], version: 'V2.32'};
+  m.patches = Array.from({length: 8}, () => []); m.v = null; m.name = 'Init'; m.slot = 0;
+  const str = s => [s.length, ...[...s].map(c => c.charCodeAt(0))], two = v => [v >> 7, v & 127];
+  m.sx = (...b) => m.emit(0xF0, 0x7D, 0x45, 0x54, 1, ...b, 0xF7);
+  m.recallSx = (bank, slot) => {
+    const p = m.patches[bank][slot]; if (!p) return;
+    m.bank = bank; m.slot = slot; m.name = p.name; m.v = p.v.slice();
+    for (const q of win.S.params) if (q.recall) m.cc(q.cc, m.v[q.id] >> (q.shift || 0));
+    if (X.hello) m.sx(0x45, bank, slot);
+  };
+  m.panel = (id, v) => { m.v[id] = v; if (X.hello) m.sx(0x43, id, ...two(v)); };
+  const sysex = d => {
+    const c = d[5], e = d.slice(6, -1), result = s => m.sx(0x7F, c, s); X.got.push([c, ...e]);
+    const text = i => String.fromCharCode(...e.slice(i + 1, i + 1 + e[i]));
+    if (c === 1) { X.hello = true; m.sx(0x41, X.protocol || 1, m.v.length, m.bank, m.slot, +X.card, ...str(X.version)); }
+    else if (c === 2) m.sx(0x42, m.bank, m.slot, ...str(m.name), m.v.length, ...m.v.flatMap(two));
+    else if (c === 3) { const v = e[1] << 7 | e[2]; if (v > win.S.params[e[0]].max) result(2); else m.v[e[0]] = v; }
+    else if (c === 4) {
+      const at = e[0] + 1; if (e.length !== at + 1 + 2 * e[at]) return result(1);
+      if (X.busy) return result(6);
+      m.name = text(0); for (let i = 0; i < e[at] && i < m.v.length; i++) m.v[i] = e[at + 1 + 2 * i] << 7 | e[at + 2 + 2 * i];
+      result(0);
+    } else if (c === 5) {
+      if (!X.card) return result(3); if (X.busy) return result(6); if (e[1] > m.patches[e[0]].length) return result(4); if (X.fail) return result(7);
+      m.name = text(2); m.patches[e[0]][e[1]] = {name: m.name, v: m.v.slice()}; m.bank = e[0]; m.slot = e[1]; result(0);
+    } else if (c === 6) { if (!X.card) return result(3); const l = m.patches[e[0]]; l.forEach((p, i) => m.sx(0x46, e[0], i, l.length & 127, ...str(p.name))); result(0); }
+  };
+  m.receive = d => {
+    const [s, a, b] = d;
+    if (s === 0xF0) { if (m.sysex) sysex(d); return; }
+    if (m.sysex) {
+      if ((s & 0xF0) === 0xC0) return m.performance ? undefined : m.recallSx(m.bank, a);
+      if ((s & 0xF0) !== 0xB0) return;
+      if (a === 32) return m.recallSx(b, 0);
+      const p = win.S.params.find(q => q.cc === a && (a !== 94 || (q.key === 'ChordDetune') === (m.v[3] === 2)));
+      if (p) m.v[p.id] = b << (p.shift || 0);
+    }
+    if ((s & 0xF0) === 0xC0) { if (!m.performance) m.recall(m.banks[m.bank][a]); return; }
+    if ((s & 0xF0) !== 0xB0) return;
+    m.cc(a, b);
+    if (a === 32) { m.bank = b; m.recall(m.banks[b][0]); }
+    else if (a === 107) m.unison = b;
+    else if (a === 94) { if (m.unison === 2) m.chord = b; else m.detune = b; }
+    else m.state[a] = b;
+  };
+  const port = (type, name) => ({type, name, id: type, state: 'connected', connection: 'closed', onmidimessage: null,
+    async open() { if (m.refuse) throw new DOMException('busy', 'InvalidAccessError'); this.connection = 'open'; }, async close() { this.connection = 'closed'; }});
+  m.inp = port('input', 'Momentum'); m.out = port('output', 'Momentum');
+  m.out.send = (d, t) => {
+    if (m.out.state !== 'connected') throw new DOMException('gone', 'InvalidStateError');
+    d = [...d]; if (d[0] === 0xF0 && (!m.access.sysexEnabled || d.at(-1) !== 0xF7)) throw new DOMException('no SysEx', 'InvalidAccessError');
+    if (d.some((x, i) => i ? x > 127 && !(d[0] === 0xF0 && i === d.length - 1) : x < 128) || d.some(x => !Number.isInteger(x))) throw new TypeError('bad MIDI ' + d);
+    m.sent.push({d, t: t || win.performance.now()});
+    const wait = (t || 0) - win.performance.now();
+    (m.q ||= []).push(d);
+    setTimeout(() => m.receive(m.q.shift()), Math.max(0, wait));
+  };
+  const other = [port('input', 'Other synth'), port('output', 'Other synth')];
+  m.access = {inputs: new Map([['o', other[0]], ['m', m.inp]]), outputs: new Map([['o', other[1]], ['m', m.out]]), onstatechange: null};
+  m.plug = on => { for (const p of [m.inp, m.out]) { p.state = on ? 'connected' : 'disconnected'; p.connection = 'closed'; } m.access.onstatechange?.({}); };
+  Object.defineProperty(win.navigator, 'requestMIDIAccess', {configurable: true, value: m.noMidi ? undefined : async o => { (m.asked ||= []).push(o.sysex); if (o.sysex && m.denySysex) throw new DOMException('no', 'NotAllowedError'); m.access.sysexEnabled = o.sysex; return m.access; }});
+  return m;
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const until = async (f, ms = 3000) => { const t = performance.now(); while (!f() && performance.now() - t < ms) await wait(5); return !!f(); }; // For things that should happen
+const out = document.getElementById('out');
+let fails = 0, count = 0;
+const ok = (c, what, more) => { count++; if (!c) fails++; const d = document.createElement('div'); if (!c) d.className = 'bad'; d.textContent = what + (c || more === undefined ? '' : ': ' + JSON.stringify(more)); out.append(d); };
+
+async function editor(opts = {}) { // A fresh copy of the page with a mock synth
+  document.querySelector('iframe')?.remove();
+  for (const k of Object.keys(localStorage)) if (k.startsWith('momentum-editor.')) localStorage.removeItem(k);
+  const html = (editor.html ||= await (await fetch('index.html')).text()), f = document.createElement('iframe');
+  window.mockSetup = win => { const m = mock(win); opts.setup?.(m, win); if (opts.noMidi) Object.defineProperty(win.navigator, 'requestMIDIAccess', {value: undefined}); return m; };
+  f.srcdoc = html.replace('<script>', '<script>window.M = parent.mockSetup(window);<\/script><script>').replace('</body>', '<script>window.E = Editor; window.S = SYNTH;<\/script></body>');
+  document.body.append(f);
+  await new Promise(r => f.onload = r);
+  const w = f.contentWindow;
+  if (!opts.noMidi && !opts.offline) { await w.E.connect(); if (!opts.keep) w.M.sent.length = 0; }
+  w.yes = async (b = 'yes') => { await wait(30); const d = w.document.getElementById('ask'); if (d.open) { d.querySelector(`button[value=${b}]`).click(); await wait(10); return true; } return false; };
+  w.msg = () => w.document.getElementById('msg').innerText;
+  w.$ = id => w.document.getElementById(id);
+  return w;
+}
+const patchCC = seed => { const o = {}; for (let cc = 0; cc < 128; cc++) o[cc] = (cc * 37 + seed) % 128; for (const [cc, n] of [[107, 3], [24, 3], [106, 3], [108, 3], [109, 5], [110, 5], [126, 5], [30, 2], [105, 2], [31, 2], [104, 2], [119, 2], [59, 64], [60, 64]]) o[cc] %= n; return o; };
+
+async function files() {
+  const list = [];
+  for (let b = 1; b <= 8; b++) {
+    const r = await fetch(`../SDCard/Bank${b}/`); if (!r.ok) continue;
+    for (const a of new DOMParser().parseFromString(await r.text(), 'text/html').querySelectorAll('a')) { const n = a.getAttribute('href'); if (/^\d+$/.test(n)) list.push(`../SDCard/Bank${b}/${n}`); }
+  }
+  return list;
+}
+const flat = (o, p = '') => Object.entries(o).flatMap(([k, v]) => typeof v === 'object' ? flat(v, p + k + '.') : [p + k]);
+const source = async f => (await fetch('../Momentum/' + f)).text();
+
+// Each part starts with a fresh page, so they can also be run at the same time: test.html?part=recall
+const parts = {
+async source() {
+  let w = await editor(), {E, S, M} = w, P = S.params, bad = [];
+
+  // The table against the firmware's source
+  const cpp = await source('Constants.cpp'), head = await source('Parameters.h'), mgr = await source('PatchMgr.h'), ccs = await source('MidiCC.h'), main = await source('main.cpp');
+  const num = s => s.split(',').map(x => x.trim()).filter(Boolean).map(x => ({LOWPASS: 0, HIGHPASS: 1, BANDPASS: -99})[x] ?? parseFloat(x));
+  for (const t of ['FILTERFREQS256', 'POWER', 'ENVTIMES', 'PITCH', 'LINEAR', 'LINEARCENTREZERO', 'LINEAR_FILTERMIXER', 'PWMRATE', 'ENSEMBLE_LFO'])
+    ok(num(new RegExp(`\\b${t}\\[\\w+\\]\\s*=\\s*\\{([^}]*)\\}`).exec(cpp)[1]).join() === S.tables[t].join(), `Table ${t} matches Constants.cpp`);
+  const fields = [...head.split('typedef struct PatchStruct')[1].matchAll(/uint8_t (\w+) = (\w+);/g)].map(m => [m[1], {HARMONIC_WAVE_DEFAULT_A: 0, HARMONIC_WAVE_DEFAULT_B: 1}[m[2]] ?? +m[2]]);
+  ok(P.length === 75 && fields.map(f => f.join()).join(';') === P.map(p => [p.key, p.def].join()).join(';'), 'Order, names and defaults match PatchStruct');
+  const loads = {}; for (const m of mgr.matchAll(/currentPatch\.(\w+) = (\w+)\["(\w+)"\](?: \| (\w+))?;/g)) loads[m[1]] = [(m[2] === 'doc' ? '' : m[2] + '.') + m[3], m[4] ? {HARMONIC_WAVE_DEFAULT_A: 0, HARMONIC_WAVE_DEFAULT_B: 1}[m[4]] ?? +m[4] : 0];
+  const wrong = P.filter(p => !loads[p.key] || loads[p.key].join() !== [p.path, p.fallback].join()).map(p => p.key);
+  ok(!wrong.length, 'File keys and fallbacks match loadPatch()', wrong);
+  const def = {filterfreq256: 74}; for (const m of ccs.matchAll(/#define (CC\w+) (\d+)/g)) def[m[1]] = +m[2];
+  const recalled = {}; for (const m of main.split('void setCurrentPatchData()')[2].split('updateDisplay = true')[0].matchAll(/myControlChange\(midiChannel, (\w+), currentPatch\.(\w+)\)/g)) recalled[m[2]] = def[m[1]] ?? null;
+  const ccBad = P.filter(p => p.recall ? recalled[p.key] !== p.cc : recalled[p.key] != null).map(p => p.key);
+  ok(!ccBad.length, 'CC numbers and Recall match setCurrentPatchData()', ccBad);
+  const saveKeys = [...mgr.split(/boolean savePatch\(uint8_t bankIndex, uint8_t index\)\r?\n/)[1].split('String output;')[0].matchAll(/(\w+)\["(\w+)"\] = currentPatch/g)].map(m => (m[1] === 'doc' ? '' : m[1] + '.') + m[2]);
+  ok(flat(JSON.parse(E.toJSON(E.initPatch()))).join() === saveKeys.join(), 'Saved files have the keys of savePatch(), in its order, and no UID');
+
+  // The firmware's SysEx table
+  const sx = await source('SysEx.h'), rows = [...sx.matchAll(/\{&PatchStruct::(\w+), (\d+), (\w+)\}/g)], internal = {ampenvshape: 1, filterenvshape: 1, glideshape: 1, pitchbendrange: 1, pitchmodwheeldepth: 1, filtermodwheeldepth: 1};
+  ok(rows.length === P.length && rows.every((m, i) => m[1] === P[i].key && +m[2] === P[i].max && (internal[m[3]] ? null : def[m[3]]) === P[i].cc), 'IDs, limits and controls match SysEx.h', rows.filter((m, i) => m[1] !== P[i]?.key || +m[2] !== P[i].max).map(m => m[1]));
+  ok(/SYSEX_HEADER\[\] = \{0xF0, ([^}]*)\}/.exec(sx)[1].split(', ').map(Number).join() === S.sysexID.join(), 'The SysEx header matches');
+
+},
+
+async cc() {
+  let w = await editor({keep: true}), {E, S, M} = w, P = S.params, bad = [];
+  // Connecting
+  ok(E.midi.out === M.out && E.midi.in === M.inp, 'Ports called Momentum are chosen');
+  await wait(100); ok(M.sent.length === 1 && M.sent[0].d.join() === '240,125,69,84,1,1,247', 'Only a Hello is sent on connecting', M.sent);
+  ok(!E.midi.sx && w.$('saveSynth').disabled && !w.$('legendNoCC').hidden && E.locked(E.byKey.AmpEnvShape) && /Choose a bank/.test(w.msg()), 'With no reply it works by CC');
+  M.sent.length = 0;
+
+  // Every CC
+  for (const p of P) if (p.cc != null) {
+    if (p.key === 'ChordDetune') M.emit(0xB0, 107, 2); if (p.key === 'Detune') M.emit(0xB0, 107, 0);
+    for (const v of [0, 1, p.max >> 1, p.max]) { M.emit(0xB0, p.cc, v >> (p.shift || 0)); await wait(4); if (E.val(p) >> (p.shift || 0) !== v >> (p.shift || 0)) bad.push([p.key, v, E.val(p)]); }
+  }
+  ok(!bad.length, 'Every CC sets its parameter', bad);
+  M.emit(0xB0, 109, 127); await wait(5); ok(E.get('VelocitySensitivity') === 4, 'Incoming values out of range are clamped');
+  ok(!M.sent.length, 'Incoming MIDI never causes a send');
+  M.emit(0xBF, 20, 5); await wait(5); ok(E.get('OscLevelA') === 5, 'Any channel is accepted by default');
+  E.midi.chIn = 2; M.emit(0xB0, 20, 9); await wait(5); ok(E.get('OscLevelA') === 5, 'Other channels are ignored when one is chosen'); E.midi.chIn = 0;
+
+},
+
+async sendAll() {
+  let w = await editor(), {E, S, M} = w, P = S.params, bad = [];
+  for (const u of [0, 1, 2]) {
+    const m = E.initPatch(); P.forEach(p => { m.v[p.id] = Math.min(p.max, (p.id * 29 + 11) % 128); }); m.v[E.byKey.Unison.id] = u; m.v[E.byKey.Detune.id] = 33; m.v[E.byKey.ChordDetune.id] = 77; m.v[E.byKey.FilterFreq.id] = 201;
+    M.sent.length = 0; const before = m.v.join();
+    E.replace(m, 'Test'); await wait(700);
+    ok(M.detune === 33 && M.chord === 77 && M.unison === u, `CC 94 sequence is right for Unison ${u}`, [M.detune, M.chord, M.unison]);
+    const off = P.filter(p => p.cc != null && ![94, 107].includes(p.cc) && M.state[p.cc] !== m.v[p.id] >> (p.shift || 0)).map(p => p.key);
+    ok(!off.length, `Every other parameter arrives, Unison ${u}`, off);
+    ok(E.st.model.v.join() === before, 'The echo changes nothing in the model, including cutoff’s lowest bit');
+    ok(M.sent.length === P.filter(p => p.cc != null).length + 1, 'The echo causes no repeat sends', M.sent.length);
+    const gaps = M.sent.slice(1).map((s, i) => s.t - M.sent[i].t); ok(Math.min(...gaps) >= 1.9, 'Messages are spaced out', Math.min(...gaps));
+  }
+
+},
+
+async controls() {
+  let w = await editor(), {E, S, M} = w, P = S.params, bad = [];
+  E.replace(E.initPatch(), 'Test'); await wait(700);
+  // Dragging
+  const cut = E.byKey.FilterFreq; M.sent.length = 0; await wait(300);
+  E.grab(cut); for (let i = 0; i < 200; i++) { E.edit(cut, i); if (i % 20 === 19) await wait(20); } E.edit(cut, 143); E.release(cut);
+  ok(M.sent.length <= 25, 'A drag sends at most one message per frame', M.sent.length);
+  ok(M.sent.at(-1).d.join() === [0xB0, 74, 71].join(), 'The final value is sent', M.sent.at(-1));
+  M.emit(0xB0, 74, 3); await wait(20); ok(E.get('FilterFreq') === 143, 'Incoming values are ignored just after a drag');
+  await wait(300); M.emit(0xB0, 74, 71); await wait(5); ok(E.get('FilterFreq') === 143, 'An equal CC 74 keeps the 8-bit cutoff');
+  M.emit(0xB0, 74, 3); await wait(5); ok(E.get('FilterFreq') === 6, 'A different CC 74 is taken');
+  E.edit(E.byKey.VelocitySensitivity, 0); E.flush(); E.edit(E.byKey.VelocitySensitivity, 99); E.flush(); ok(M.sent.at(-1).d[2] === 4, 'Values are clamped before sending');
+  E.edit(E.byKey.AmpEnvShape, 3); E.flush(); ok(E.get('AmpEnvShape') !== 3, 'Parameters without a CC can’t be edited');
+
+  // The controls themselves
+  const svg = w.document.querySelector('[aria-label="Filter Sustain"]'), sus = () => E.get('FilterSustain'), box = svg.getBoundingClientRect();
+  const fire = (t, type, o) => t.dispatchEvent(new w[type.startsWith('pointer') ? 'PointerEvent' : type.startsWith('key') ? 'KeyboardEvent' : type === 'wheel' ? 'WheelEvent' : 'MouseEvent'](type, {bubbles: true, cancelable: true, pointerId: 1, ...o}));
+  svg.setPointerCapture = () => {};
+  E.edit(E.byKey.FilterSustain, 50); await wait(40);
+  fire(svg, 'pointerdown', {clientY: 200, clientX: box.x}); fire(svg, 'pointermove', {clientY: 166}); fire(svg, 'pointerup', {clientY: 166});
+  ok(sus() === 75 && M.sent.at(-1).d.join() === '176,82,75', 'Dragging a knob up raises it', [sus(), M.sent.at(-1).d]);
+  fire(svg, 'pointerdown', {clientY: 200}); fire(svg, 'pointermove', {clientY: 166, shiftKey: true}); fire(svg, 'pointerup', {});
+  ok(sus() === 78, 'Shift drags in fine steps', sus());
+  fire(svg, 'keydown', {key: 'ArrowUp'}); fire(svg, 'keydown', {key: 'PageDown'}); ok(sus() === 69, 'Arrow and page keys step', sus());
+  fire(svg, 'wheel', {deltaY: -100}); ok(sus() === 70, 'The wheel steps', sus());
+  fire(svg, 'dblclick', {}); ok(sus() === 80, 'Double-click gives the default', sus());
+  svg.parentNode.querySelector('.val').click(); const inp = svg.parentNode.querySelector('input'); inp.value = '0.25'; fire(inp, 'keydown', {key: 'Enter'}); ok(sus() === 32, 'A value can be typed', sus());
+  const sel = w.$('p-WaveformA'); E.edit(E.byKey.WaveformA, 75); await wait(40); sel.value = 4; fire(sel, 'change', {}); ok(E.get('WaveformA') === 75, 'Choosing the entry a value is in leaves it alone');
+  sel.value = 3; fire(sel, 'change', {}); await wait(40); ok(E.get('WaveformA') === 49 && M.sent.at(-1).d.join() === '176,14,49', 'Choosing another sends the middle of its range', M.sent.at(-1).d);
+  const piano = w.document.querySelector('#piano'); piano.setPointerCapture = () => {};
+  piano.scrollIntoView(); const pt = piano.querySelector('[data-n="60"]').getBoundingClientRect();
+  fire(piano, 'pointerdown', {clientX: pt.x + 4, clientY: pt.bottom - 4}); fire(piano, 'pointerup', {}); ok(M.sent.slice(-2).map(s => s.d.join()).join(' ') === '144,60,100 128,60,0', 'The piano plays C3', M.sent.slice(-2));
+  w.$('panic').click(); ok(M.sent.at(-1).d.join() === '176,123,0', 'Panic sends CC 123');
+  w.scrollTo(0, 0); await wait(300);
+
+},
+
+async recall() {
+  let w = await editor(), {E, S, M} = w, P = S.params, bad = [];
+  E.replace(E.initPatch(), 'Test'); await wait(700); E.edit(E.byKey.Glide, 9); E.flush();
+  M.banks[0] = [patchCC(1), patchCC(2)]; M.banks[2] = [patchCC(3)];
+  let r = E.recall('patch', null, 1); ok(await w.yes(), 'Recalling asks first when there are changes'); await r; await wait(900);
+  let miss = P.filter(p => p.recall && E.val(p) >> (p.shift || 0) !== patchCC(2)[p.cc]).map(p => p.key);
+  ok(!miss.length && !E.st.load, 'A recalled patch is read', miss);
+  ok(P.filter(p => !p.recall).every(p => E.val(p) == null), 'What the synth doesn’t send is unknown');
+  ok(!E.dirty() && E.st.patch === 1, 'A loaded patch isn’t “edited”');
+  await E.recall('bank', 2); await wait(900); ok(E.st.bank === 2 && E.st.patch === 0 && E.get('Glide') === patchCC(3)[5], 'Choosing a bank loads its first patch');
+  await E.recall('bank', 5); await wait(1900); ok(/no patches/.test(w.msg()), 'An empty bank is reported', w.msg());
+  M.sendCC = false; await E.recall('patch', null, 0); await wait(1900); ok(/didn’t send a patch/.test(w.msg()) && /Patch MIDI CC Out/.test(w.msg()), 'No reply is explained', w.msg()); M.sendCC = true;
+  M.extra = true; M.bank = 0; await E.recall('patch', null, 0); await wait(900); ok(E.get(E.get('Unison') === 2 ? 'ChordDetune' : 'Detune') === patchCC(1)[94] || E.get('Unison') === 2, 'Detune is read from firmware that sends it'); M.extra = false;
+  ok(E.get('FilterVelocitySensitivity') === patchCC(1)[110], 'Filter Velocity is read from firmware that sends it');
+  M.recall(patchCC(2)); await wait(500); ok(E.st.patch == null && !E.dirty() && E.get('Detune') == null, 'A recall on the synth’s panel is noticed');
+
+  // Compare
+  const lv = E.byKey.OscLevelA, was = E.get('OscLevelA'), change = (was + 40) % 128;
+  E.edit(lv, change); E.flush(); await wait(400); E.compare(); await wait(400);
+  ok(E.get('OscLevelA') === was && M.state[20] === was, 'Compare shows and sends the loaded patch', [was, E.get('OscLevelA'), M.state[20]]);
+  ok(E.locked(lv), 'Controls are locked while comparing');
+  E.compare(); await wait(400); ok(E.get('OscLevelA') === change && M.state[20] === change, 'Compare returns to the edits');
+
+  // Unplugging
+  M.plug(false); await wait(200); ok(!E.midi.out && /disconnected/.test(w.msg()), 'Unplugging is noticed', w.msg()); const n = M.sent.length;
+  M.plug(true); await wait(200); ok(E.midi.out === M.out && M.inp.onmidimessage && M.sent.slice(n).every(s => s.d[0] === 0xF0), 'It reconnects by itself, sending only a Hello');
+  M.plug(false); await wait(200); M.refuse = true; M.plug(true); await wait(200); ok(/couldn’t be opened/.test(w.msg()), 'A port in use is explained', w.msg());
+
+},
+
+async files() {
+  let w = await editor(), {E, S, M} = w, P = S.params, bad = [];
+  const all = await files();
+  for (const f of all) {
+    const text = await (await fetch(f)).text(), {model, fixed} = E.fromJSON(text), again = JSON.parse(E.toJSON(model));
+    let o; try { o = JSON.parse(text); } catch { o = JSON.parse(text.slice(0, text.indexOf('}{') + 1)); } // Old data after the patch
+    const look = (x, path) => path.split('.').reduce((a, k) => a?.[k], x);
+    if (fixed.length || again.PatchName !== o.PatchName || flat(o).some(k => k !== 'UID' && look(o, k) !== look(again, k))) bad.push(f);
+    if (E.fromJSON(E.toJSON(model)).model.v.join() !== model.v.join()) bad.push(f);
+  }
+  ok(all.length > 30 && !bad.length, `All ${all.length} patches in SDCard open, and save with the same values`, bad);
+  ok(E.fromJSON('{"OSC1":{"Pitch":1,"Waveform":2,"Level":3},"OSC2":{"Pitch":1,"Waveform":2,"Level":3},"Amp":{"Attack":1,"Decay":1,"Sustain":1,"Release":1}}').model.v[E.byKey.DelayEffectWidth.id] === 127, 'Missing keys use the firmware’s fallbacks');
+  for (const f of ['../SDCard/Bank1/Patchindex', '../SDCard/Performances/1']) { let threw; try { E.fromJSON(await (await fetch(f)).text()); } catch { threw = 1; } ok(threw, f + ' is refused'); }
+  const rnd = E.initPatch(); P.forEach(p => { rnd.v[p.id] = (p.id * 31 + 5) % (p.max + 1); }); ok(E.fromJSON(E.toJSON(rnd)).model.v.join() === rnd.v.join(), 'Every parameter survives a file');
+
+},
+
+async values() {
+  let w = await editor(), {E, S, M} = w, P = S.params, bad = [];
+  const text = (k, v) => E.textOf(E.byKey[k], v), typed = (k, s) => E.parse(E.byKey[k], s);
+  P.forEach(p => { E.st.model.v[p.id] = p.def; });
+  bad = P.flatMap(p => { const r = []; for (let v = 0; v <= p.max; v++) { const t = E.textOf(p, v); if (typeof t !== 'string' || !t || /NaN|undefined/.test(t)) r.push([p.key, v, t]); } return r; }); ok(!bad.length, 'Every value of every parameter has text', bad);
+  for (const [k, v, t] of [['FilterFreq', 255, '12000 Hz'], ['Attack', 127, '11.70 s'], ['Attack', 10, '49 ms'], ['FilterMixer', 0, 'Low Pass'], ['FilterMixer', 115, 'High Pass'], ['FilterMixer', 127, 'Band Pass'], ['FilterMixer', 116, 'High 92 - 8 Band'], ['NoiseLevel', 63, 'Off'], ['EnsembleEffectDelay', 64, '11.6 ms'], ['DelayEffectTime', 90, '342 ms'],
+    ['DelayEffectFeedback', 42, '45%'], ['DelayEffectTone', 80, '3.3 kHz'], ['EnsembleEffectDepth', 64, '100%'], ['EnsembleEffectDepth', 127, '200%'], ['WaveformB', 7, 'Sample & Hold'], ['ChordDetune', 126, 'All 12'], ['ChordDetune', 63, '7th'], ['FilterEnvShape', 9, 'Exp 0'], ['FilterEnvShape', 17, 'Exp +8'], ['FilterEnvShape', 1, 'Exp -8']])
+    ok(text(k, v) === t, `${k} ${v} is “${t}”`, text(k, v));
+  for (const [k, s, t] of [['FilterFreq', '1k', '988 Hz'], ['Attack', '1.5s', null], ['Attack', '200', null], ['NoiseLevel', 'white .5', 'White 0.50'], ['NoiseLevel', 'off', 'Off'], ['FilterMixer', 'band pass', 'Band Pass'], ['FilterMixer', '50', null], ['OscLevelA', '#64', '0.50'], ['PitchA', '-12', '-12'], ['PitchA', '+7', '+7']])
+    { const v = typed(k, s); ok(v != null && (t == null || text(k, v) === t), `Typing “${s}” for ${k} gives ${v == null ? 'nothing' : text(k, v)}`); }
+
+  // Saving with unknown values, through the page
+  E.st.model.v[5] = null; E.render(); w.$('save').click(); await wait(30); ok(w.$('ask').open && /Detune: 0.15%/.test(w.$('ask').innerText), 'Saving unknown values warns', w.$('ask').innerText); await w.yes('no');
+
+  // A page without Web MIDI still opens files
+  w = await editor({noMidi: true}); ok(/Web MIDI/.test(w.msg()) && !w.$('open').disabled, 'Without Web MIDI there’s a message, and files still work', w.msg());
+  w.$('init').click(); await wait(50); ok(w.E.get('FilterFreq') === 255 && /nothing was sent/.test(w.msg()), 'Init works offline', w.msg());
+
+},
+
+async sysex() {
+  let w = await editor(withSx({keep: true})), {E, S, M} = w, P = S.params, X = M.x, bad = [];
+  const synth = () => M.v.join(), page = () => E.st.model.v.join();
+  ok(M.asked[0] === true && E.midi.sx?.version === 'V2.32' && /V2\.32/.test(w.$('connText').textContent), 'Hello is answered');
+  ok(page() === synth() && E.st.model.name === 'Two 2' && E.st.bank === 1 && E.st.patch === 1 && !E.dirty(), 'The current patch is read on connecting', E.st.model.name);
+  ok(M.sent.every(s => s.d[0] === 0xF0), 'without changing anything');
+  ok(await until(() => !w.$('patchList').hidden && w.$('patchList').options.length === 4 && w.$('patchList').value === '1'), 'The bank’s patch names are listed');
+  ok(P.every(p => !E.locked(p)) && w.$('legendNoCC').hidden && !w.document.querySelector('.nocc') && !w.$('saveSynth').disabled, 'Everything can be edited');
+
+  // Edits
+  const kinds = {};
+  for (const p of P) if (p.key !== 'Unison') { M.sent.length = 0; const v = E.val(p) === p.max ? p.max - 1 : p.max; E.edit(p, v); E.flush(); await wait(3); if (M.v[p.id] !== (p.key === 'FilterFreq' ? 255 : v) && M.v[p.id] !== v) bad.push([p.key, v, M.v[p.id]]); kinds[p.key] = M.sent.map(s => s.d[0]).join(); }
+  ok(!bad.length, 'Each edit arrives', bad);
+  ok(P.every(p => p.key === 'Unison' || kinds[p.key] === (p.cc == null || S.exact.includes(p.key) ? '240' : '176')), 'by CC, or SysEx where a CC won’t do', kinds);
+  E.edit(E.byKey.FilterFreq, 201); E.flush(); await wait(20); ok(await until(() => M.v[23] === 201), 'Cutoff keeps its lowest bit', M.v[23]);
+
+  // The panel
+  await wait(300); M.panel(23, 77); M.panel(70, 4); M.panel(67, 9); await wait(20); ok(await until(() => E.get('FilterFreq') === 77 && E.get('AmpEnvShape') === 4 && E.get('ChordDetune') === 9), 'Changes on the panel arrive');
+  E.grab(E.byKey.FilterFreq); M.panel(23, 5); await wait(10); ok(E.get('FilterFreq') === 77, 'but not while the control is held'); E.release(E.byKey.FilterFreq);
+  await wait(20); ok(await until(() => page() === synth().replace(/^((?:\d+,){23})5,/, '$177,')), 'Everything else agrees');
+
+  // Send all, and a round trip
+  M.sent.length = 0; const m = E.initPatch(); P.forEach(p => { m.v[p.id] = (p.id * 31 + 5) % (p.max + 1); }); m.name = 'Tëst';
+  E.replace(m, 'Test'); await wait(20); ok(await until(() => M.sent.length === 1 && M.sent[0].d[5] === 4 && synth() === m.v.join() && M.name === 'T st'), 'A patch is sent in one message', M.name);
+  ok(!/except/.test(w.msg()), 'with nothing left out', w.msg()); await E.readPatch(); await wait(20); ok(await until(() => page() === m.v.join()), 'and reads back the same');
+  X.busy = true; w.$('sendAll').click(); await wait(20); ok(await until(() => /busy/.test(w.msg())), 'A refusal is explained', w.msg()); X.busy = false;
+
+  // Recalls
+  M.recallSx(0, 2); await wait(20); ok(await until(() => page() === synth() && E.st.model.name === 'One 3' && E.st.bank === 0 && E.st.patch === 2 && /as recalled on the synth/.test(w.msg())), 'A recall on the synth is followed', w.msg());
+  await wait(20); ok(await until(() => w.$('patchList').options.length === 6 && w.$('patchList').value === '2'), 'with that bank’s names', w.$('patchList').options.length);
+  await E.recall('patch', null, 4); await wait(20); ok(await until(() => page() === synth() && E.st.model.name === 'One 5' && !E.st.load), 'A patch chosen here is recalled', w.msg());
+  await E.recall('bank', 1); await wait(20); ok(await until(() => E.st.model.name === 'Two 1' && E.st.bank === 1), 'and a bank'); 
+  await E.recall('bank', 5); await wait(20); ok(await until(() => /no patches/.test(w.msg()) && E.st.bank === 1 && !E.st.load), 'An empty bank is reported', w.msg());
+  M.sendCC = false; M.recallSx(0, 0); await wait(20); ok(await until(() => page() === synth() && E.st.model.name === 'One 1'), 'Patch MIDI CC Out isn’t needed'); M.sendCC = true;
+  M.performance = true; await E.recall('patch', null, 1); await wait(20); ok(await until(() => /didn’t recall/.test(w.msg()) && !E.st.load), 'No recall is explained', w.msg()); M.performance = false;
+
+  // Compare
+  const was = synth(); E.edit(E.byKey.AmpEnvShape, 2); E.edit(E.byKey.FilterFreq, 100); E.flush(); await wait(20); const mine = synth(); M.sent.length = 0;
+  E.compare(); await wait(20); ok(await until(() => synth() === was && M.sent.length === 2), 'Compare sends only what differs', M.sent.length); E.compare(); await wait(20); ok(await until(() => synth() === mine), 'and puts it back');
+  ok(X.got.every(g => g[0] < 0x40), 'Only commands for the synth are sent');
+},
+
+async saving() {
+  let w = await editor(withSx()), {E, S, M} = w, P = S.params, X = M.x;
+  const listed = () => until(() => w.$('saveSlot').options[0]?.value !== ''), open = async () => { await until(() => !w.$('saveSynth').disabled); w.$('saveSynth').click(); await listed(); }, choose = async (bank, slot, name) => { if (+w.$('saveBank').value !== bank) { w.$('saveBank').value = bank; w.$('saveBank').onchange(); await listed(); } if (slot != null) w.$('saveSlot').value = slot; if (name != null) w.$('saveName').value = name; };
+  E.edit(E.byKey.AmpEnvShape, 3); E.flush(); await wait(20);
+  await open(); ok(w.$('saveBox').open && w.$('saveName').value === 'Two 2' && w.$('saveBank').value === '1' && w.$('saveSlot').value === '1' && w.$('saveSlot').options.length === 4, 'Save offers the patch’s own place, and a new one');
+  await choose(1, 1, 'Mine'); w.$('saveYes').click(); await wait(20); ok(await until(() => w.$('ask').open && /Two 2/.test(w.$('ask').innerText) && M.patches[1][1].name === 'Two 2'), 'Replacing a patch asks first, naming it', w.$('ask').innerText);
+  await w.yes('no'); await wait(20); ok(await until(() => M.patches[1][1].name === 'Two 2' && w.$('saveBox').open), 'and can be stopped');
+  w.$('saveYes').click(); await until(() => w.$('ask').open); await w.yes(); await wait(20); ok(await until(() => M.patches[1][1].name === 'Mine' && M.patches[1][1].v[70] === 3 && !E.dirty() && !w.$('saveBox').open && /Saved “Mine”/.test(w.msg())), 'It saves over a patch', w.msg());
+  ok(M.patches[1].length === 3 && w.$('patchList').options[2].textContent === '2  Mine', 'The list has the new name');
+  await open(); await choose(5, null, 'First'); ok(w.$('saveSlot').options.length === 1 && w.$('saveSlot').value === '0', 'An empty bank offers its first place'); w.$('saveYes').click(); await wait(20); ok(await until(() => !w.$('ask').open && M.patches[5][0]?.name === 'First' && E.st.bank === 5 && E.st.patch === 0), 'It saves there without asking', w.msg());
+
+  // The patch saved must be the one on the page
+  const m = E.initPatch(); m.v[70] = 6; M.plug(false); await wait(120); E.replace(m, 'Test'); const stale = M.v.join(); M.plug(true); 
+  ok(await until(() => /Nothing was sent/.test(w.msg())) && E.st.model.v[70] === 6 && M.v.join() === stale, 'Reconnecting keeps a patch the synth doesn’t have', w.msg());
+  await open(); await choose(5, 1, ' '); w.$('saveYes').click(); await wait(20); ok(await until(() => M.patches[5][1]?.v.join() === m.v.join() && M.patches[5][1].name === 'Untitled'), 'It’s sent before it’s saved', w.msg());
+  M.plug(false); await wait(120); M.recallSx(0, 1); X.hello = false; M.plug(true); await wait(20); ok(await until(() => E.st.model.name === 'One 2' && X.hello), 'With nothing to lose, reconnecting reads the synth', w.msg());
+
+  // Failures
+  for (const [k, v, text] of [['card', false, /no SD card/], ['busy', true, /busy/], ['fail', true, /couldn’t write/]]) {
+    E.edit(E.byKey.Glide, (E.get('Glide') + 9) % 128); E.flush(); await wait(20); await open(); if (k === 'card') { ok(!w.$('saveYes').disabled, 'Names are read'); }
+    X[k] = v; w.$('saveSlot').value = w.$('saveSlot').options.length - 1; w.$('saveYes').click(); await wait(20); ok(await until(() => text.test(w.msg()) && /wasn’t saved/.test(w.msg()) && E.dirty() && !E.st.load), `Failure is explained: ${k}`, w.msg()); X[k] = !v;
+  }
+  X.card = false; await open(); ok(w.$('saveYes').disabled && /no SD card/.test(w.msg()), 'With no card, Save can’t be pressed', w.msg()); w.$('saveNo').click(); X.card = true;
+  M.patches[7] = Array.from({length: 128}, (_, i) => ({name: 'P' + i, v: M.v.slice()})); await open(); await choose(7); await wait(20); ok(await until(() => w.$('saveSlot').options.length === 128 && w.$('saveSlot').value === '127'), 'A full bank has no new place', w.$('saveSlot').options.length); w.$('saveNo').click();
+},
+
+async fallback() {
+  let w = await editor({setup(m) { m.denySysex = true; }, keep: true}); ok(w.M.asked.join() === 'true,false' && w.E.midi.out && !w.E.midi.sx && !w.M.sent.length, 'If SysEx is refused it connects without it, sending nothing', w.M.asked);
+  w = await editor(withSx({}, m => { m.x.protocol = 2; })); ok(!w.E.midi.sx && w.E.midi.out, 'A protocol it doesn’t know is left alone');
+  // Firmware that knows fewer or more parameters
+  w = await editor(withSx({}, (m, win) => { m.v.length = 70; m.patches.flat().forEach(p => { p.v.length = 70; }); })); ok(w.E.get('AmpEnvShape') == null && w.E.locked(w.E.byKey.AmpEnvShape) && !w.E.locked(w.E.byKey.FilterEnvShape) && w.E.get('Glide') != null, 'Older firmware: parameters it doesn’t have are locked');
+  w = await editor(withSx({}, m => { m.v.push(200); })); ok(w.E.get('FilterModWheelDepth') === w.M.v[74] && w.E.st.model.v.length === 75, 'Newer firmware: extra parameters are ignored');
+},
+};
+// Options for a mock with SysEx, and patches in banks 1 and 2, on the second of bank 2
+const withSx = (o = {}, more) => ({...o, setup(m, win) {
+  const max = [...editor.html.matchAll(/^    \['\w+', '[^']*', '[^']*', '[^']*', (?:\d+|null), (\d+), /gm)].map(x => +x[1]);
+  const make = (name, seed) => ({name, v: max.map((x, i) => (i * 37 + seed * 11) % (x + 1))});
+  m.sysex = true; m.patches[0] = [1, 2, 3, 4, 5].map(i => make('One ' + i, i)); m.patches[1] = [1, 2, 3].map(i => make('Two ' + i, i + 5));
+  m.bank = 1; m.slot = 1; m.name = 'Two 2'; m.v = m.patches[1][1].v.slice(); more?.(m, win);
+}});
+async function run() {
+  const one = new URLSearchParams(location.search).get('part');
+  for (const name in parts) if (!one || one === name) await parts[name]();
+  document.getElementById('sum').textContent = document.title = fails ? `${fails} of ${count} failed` : `All ${count} passed`;
+}
+run().catch(e => { ok(false, 'Stopped: ' + e.stack); document.getElementById('sum').textContent = 'Stopped by an error'; }).finally(() => {
+  if (location.search.includes('report')) fetch('/report', {method: 'POST', body: document.getElementById('sum').textContent + '\n' + [...out.children].map(d => (d.className ? 'FAIL ' : 'pass ') + d.textContent).join('\n')});
+});
+</script>
+</body>
+</html>

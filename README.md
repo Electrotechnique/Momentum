@@ -7,6 +7,8 @@ Manual - User Manual including build guide
 
 Momentum - Folder with source code, set-up for PlatformIO
 
+Editor - Patch editor that runs in a web browser (Chrome, Edge or Firefox) over USB MIDI. test.html has its tests
+
 SDCard - Folder with 'factory presets'. Copy the contents of the SDCard folder straight onto a formatted micro SD card
 
 # Flashing firmware
