@@ -1,4 +1,4 @@
-// Patches and parameters over USB MIDI SysEx, for the patch editor (Editor/index.html)
+// Patches and parameters over USB MIDI SysEx, for the patch editor: https://electrotechnique.cc/editor/?synth=momentum
 //
 //   F0 7D 45 54 01 <command> <data...> F7
 //

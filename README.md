@@ -7,7 +7,7 @@ Manual - User Manual including build guide
 
 Momentum - Folder with source code, set-up for PlatformIO
 
-Editor - Patch editor that runs in a web browser (Chrome, Edge or Firefox) over USB MIDI. test.html has its tests
+[Patch editor](https://electrotechnique.cc/editor/?synth=momentum) - Shows and changes every setting of a patch from a web browser (Chrome, Edge or Firefox) over USB MIDI. Its source and tests are in the [website repository](https://github.com/Electrotechnique/electrotechnique.github.io/tree/master/editor)
 
 SDCard - Folder with 'factory presets'. Copy the contents of the SDCard folder straight onto a formatted micro SD card
 
