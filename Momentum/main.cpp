@@ -24,7 +24,7 @@
 ------------------------------------------------
             ELECTROTECHNIQUE MOMENTUM
   Teensy MicroMod based Synthesizer - 12 voices
-  Firmware Rev 2.31
+  Firmware Rev 2.32
 ------------------------------------------------
 
   Arduino IDE Tools Settings:
@@ -153,6 +153,7 @@ void buttonCallback(unsigned button_idx, int state);
 #include "Display.h"
 #include "Settings.h"
 #include "FirmwareUpdate.h"
+#include "SysEx.h"
 #include "DevSerial.h" // Development build only (teensymm_dev)
 
 boolean firstPatchLoaded = false;
@@ -267,6 +268,7 @@ FLASHMEM void setup()
     usbMIDI.setHandleContinue(myMIDIClockContinue);
     usbMIDI.setHandleStart(myMIDIClockStart);
     usbMIDI.setHandleStop(myMIDIClockStop);
+    usbMIDI.setHandleSystemExclusive(sysexReceived);
     if (DEBUG)
         Serial.println(F("USB Client MIDI Listening"));
 
@@ -1241,16 +1243,19 @@ FLASHMEM void myControlChange(byte channel, byte control, byte value)
         break;
 
     case CCvelocitySens:
+        value = min(value, 4); // The names below only go up to 4
         currentPatch.VelocitySensitivity = value;
         if (!setEncValue(CCvelocitySens, value, velocityStr[currentPatch.VelocitySensitivity]))
             showCurrentParameterOverlay(ParameterStrMap[CCvelocitySens], velocityStr[currentPatch.VelocitySensitivity]);
         break;
     case CCFilterVelocitySens:
+        value = min(value, 4); // The names below only go up to 4
         currentPatch.FilterVelocitySensitivity = value;
         if (!setEncValue(CCFilterVelocitySens, value, velocityStr[currentPatch.FilterVelocitySensitivity]))
             showCurrentParameterOverlay(ParameterStrMap[CCFilterVelocitySens], velocityStr[currentPatch.FilterVelocitySensitivity]);
         break;
     case CCmonomode:
+        value = min(value, 4); // The names below only go up to 4
         currentPatch.MonophonicMode = value;
         groupvec[activeGroupIndex]->setMonophonic(value);
         if (!setEncValue(CCmonomode, value, MonophonicStr[value]))
@@ -1803,6 +1808,14 @@ FLASHMEM void setCurrentPatchData()
     groupvec[activeGroupIndex]->params().chordDetune = currentPatch.ChordDetune;
     groupvec[activeGroupIndex]->setMonophonic(currentPatch.MonophonicMode);
     updateDisplay = true;
+    if (sendCC)
+    {
+        // Set above without myControlChange(), or not at all as only the patch value is used, so not sent
+        // yet. Not mono mode: CC 126 is a standard message that would switch other synths to mono
+        midiCCOut(CCdetune, groupvec[activeGroupIndex]->params().unisonMode == 2 ? currentPatch.ChordDetune : currentPatch.Detune);
+        midiCCOut(CCFilterVelocitySens, currentPatch.FilterVelocitySensitivity);
+    }
+    sysexPatchChanged = true; // An editor is told from loop()
 
     if (DEBUG)
         Serial.print(F("Set Patch: "));
@@ -2199,6 +2212,7 @@ FLASHMEM void encoderCallback(unsigned enc_idx, int value, int delta)
             // if(DEBUG) Serial.printf("enc[%u]: v=%d, d=%d\n", enc_idx, encMap[enc_idx].Value, newDelta);
             myControlChange(midiChannel, encMap[enc_idx].Parameter, encMap[enc_idx].Value);
             midiCCOut(encMap[enc_idx].Parameter, encMap[enc_idx].Value);
+            sysexPanelChange(encMap[enc_idx].Parameter);
             break;
         }
     }
@@ -2593,6 +2607,7 @@ FLASHMEM void encoderButtonCallback(unsigned enc_idx, int buttonState)
             setDefaultValue(&encMap[enc_idx]);
             myControlChange(midiChannel, encMap[enc_idx].Parameter, encMap[enc_idx].Value);
             midiCCOut(encMap[enc_idx].Parameter, encMap[enc_idx].Value);
+            sysexPanelChange(encMap[enc_idx].Parameter);
             break;
         }
         state = encMap[enc_idx].PushAction;
@@ -3627,6 +3642,7 @@ void loop()
         crashReportCheck();
         eepromFlushDeferred(); // Settings that were changing, once they've been still
         serviceLEDFlash();
+        sysexService();
         if (reinitRestorePending && reinitRestoreTimer >= REINIT_STATE_MS)
         {
             reinitRestorePending = false;
